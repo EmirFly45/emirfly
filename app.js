@@ -20,13 +20,15 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [] });
+const VERSION_APP = 25;
+if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
+const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
   listes: () => { const L = LS.get('listes', null), N = LS.get('nouveaux', { drones: [], batteries: [] }); if (!L && !N.drones.length && !N.batteries.length) return null;
     const B = L || { drones: [], batteries: [], spots: [], liste_crash: [] };
     const M = (N.modifs || []).filter(x => !x.envoye || x.date_iso > majListes()), app = (L_, g) => L_.map(x => { const m = M.filter(y => y.genre === g && y.id === x.id); return m.length ? Object.assign({}, x, ...m.map(y => y.champs), { modifie: m.some(y => !y.envoye) }) : x; });
     return Object.assign({}, B, { drones: app([...(B.drones || []), ...N.drones.filter(d => !d.envoye)], 'drone'), batteries: app([...(B.batteries || []), ...N.batteries.filter(b => !b.envoye)], 'batterie') }); } };
-const enAttente = () => { const N = D.nouv(); return [...D.vols().filter(v => !v.envoye), ...D.entr().filter(e => !e.envoye), ...['drones', 'batteries', 'spots', 'photos_drones', 'reglages', 'etats', 'charges', 'modifs'].flatMap(k => N[k].filter(x => !x.envoye))]; };
+const enAttente = () => { const N = D.nouv(); return [...D.vols().filter(v => !v.envoye), ...D.entr().filter(e => !e.envoye), ...['drones', 'batteries', 'spots', 'photos_drones', 'reglages', 'etats', 'charges', 'modifs', 'mesures'].flatMap(k => N[k].filter(x => !x.envoye))]; };
 // version 17 : état d'un pack = celui du Hangar, sauf si tu l'as déclassé sur le téléphone depuis
 const ETAT_TEL = { 'À surveiller': 'Suspect', 'Hors vol': 'Hors vol', 'Réformée': 'Réformée', 'En service': 'OK' };
 const majListes = () => { const m = /(\d+)\/(\d+)\/(\d+) (\d+):(\d+)/.exec((D.listesHangar() || {}).maj || ''); return m ? new Date(+m[3], m[2] - 1, +m[1], +m[4], +m[5]).toISOString() : ''; };
@@ -50,41 +52,94 @@ const spotsTout = () => [...(((D.listes() || {}).spots) || []), ...D.nouv().spot
 const camerasTout = () => ((D.listes() || {}).cameras) || [{ id: 'c1', nom: 'DJI Osmo Nano', drones: ['Mark5', 'Cinelog 35'] }, { id: 'c2', nom: 'GoPro 12', drones: ['BOB57'] }, { id: 'c3', nom: 'GoPro 8 Black', drones: [] }, { id: 'c4', nom: 'DJI O3', drones: ['BOB57', 'Mark5', 'Flywoo Explorer'] }, { id: 'c5', nom: 'DJI O4', drones: ['Cinelog 25'] }];
 const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || {};
 let S = { page: 'accueil' };
-function go(p, extra) { Object.assign(S, extra || {}, { page: p }); rendu(); window.scrollTo(0, 0); }
-$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : 'accueil'); };
+const RACINES = { accueil: 1, mesdrones: 1, mesbats: 1, mesvols: 1, plus: 1 };
+const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', spots: 'plus', nspot: 'plus', fichespot: 'plus', vol: 'accueil' };
+function go(p, extra) { Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
+document.querySelectorAll('#tabs [data-tab]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
+$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'plus' : (S.onglet || 'accueil')); };
 
 function rendu() {
-  $('#retour').style.display = S.page === 'accueil' ? 'none' : '';
-  $('#titre').textContent = { accueil: 'EmirFly Hangar', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Mes vols', seance: 'Séance du ' + (S.seance || ''), mesdrones: 'Mes drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Mes batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone' }[S.page] || 'EmirFly Hangar';
-  ({ accueil: pAccueil, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance,
-     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pSpots, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser, editbat: pEditBat, editdrone: pEditDrone })[S.page]();
+  $('#retour').style.display = RACINES[S.page] ? 'none' : '';
+  const ong = RACINES[S.page] ? S.page : (ONGLET_DE[S.page] || S.onglet || 'accueil');
+  document.querySelectorAll('#tabs [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === ong));
+  $('#titre').textContent = { accueil: 'Aujourd’hui', plus: 'Plus', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Carnet', seance: S.seance ? jourLong(S.seance) : 'Séance', mesdrones: 'Drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone', dupbat: 'Dupliquer la batterie' }[S.page] || 'EmirFly Hangar';
+  ({ accueil: pAccueil, plus: pPlus, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance,
+     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pSpots, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser, editbat: pEditBat, editdrone: pEditDrone, dupbat: pDupBat })[S.page]();
 }
 
-// ---------- accueil
+// ---------- météo (lue par le Hangar sur le site de l'IRM et des aéroports : le téléphone ne peut pas les lire lui-même)
+const VENT_MAX = 25;   // km/h : au-delà, prudence avec les petits drones
+const DIRS = ['nord', 'nord-est', 'est', 'sud-est', 'sud', 'sud-ouest', 'ouest', 'nord-ouest'];
+const dirTxt = d => { if (d == null) return ''; const x = DIRS[Math.round(d / 45) % 8]; return (x === 'est' || x === 'ouest' ? 'd’' : 'du ') + x; };
+const degC = t => t == null ? '?' : `${String(Math.round(t * 10) / 10).replace('.', ',')} °C`;
+const cap = s => s ? s[0].toUpperCase() + s.slice(1) : '';
+const catTag = c => c ? `<span class="tag ${c === 'VFR' ? 't-vfr' : 't-ifr'}">${esc(c)}</span>` : '';
+// version 25 : verdict bien visible (demande d'Amir) : rouge = pas bon pour voler, orange = prudence, vert = bon
+const NIV = { rouge: ['#C92A2A', '#FCEBEB', '#791F1F', '⛔ Pas bon pour voler'], orange: ['#E8590C', '#FFF4E5', '#8A4B0B', '⚠ Prudence'], vert: ['#2F9E44', '#EAF3DE', '#27500A', '✓ Bon pour voler'] };
+function verdictMeteo(I, metars) {
+  I = I || {}; const R = [], O = [], MT = (metars || []).filter(Boolean);
+  const vent = Math.max(I.vent || 0, ...MT.map(x => x.vent_kmh || 0)), raf = Math.max(I.rafales || 0, ...MT.map(x => x.rafales_kmh || 0));
+  if (raf >= 40) R.push(`rafales ${raf} km/h`); else if (raf >= VENT_MAX) O.push(`rafales ${raf} km/h`);
+  if (vent >= 30) R.push(`vent ${vent} km/h`); else if (vent >= 20) O.push(`vent ${vent} km/h`);
+  const tx = MT.map(x => (x.texte || '').toLowerCase()).join(' ');
+  for (const [mot, nom] of [['orage', 'orage'], ['grêle', 'grêle'], ['neige', 'neige'], ['brouillard', 'brouillard']]) if (tx.includes(mot)) R.push(nom);
+  for (const mot of ['pluie', 'bruine', 'averses']) if (tx.includes(mot)) { const faible = new RegExp(mot + '[^,]*faible').test(tx); (faible ? O : R).push(mot + (faible ? ' faible' : '')); break; }
+  if (MT.some(x => x.cat === 'IFR' || x.cat === 'LIFR')) R.push('nuages très bas ou mauvaise visibilité'); else if (MT.some(x => x.cat === 'MVFR')) O.push('nuages bas');
+  if (I.temp != null && I.temp <= 3) O.push(`froid ${degC(I.temp)} : batteries moins fortes, garde-les au chaud`);
+  return R.length ? { niv: 'rouge', raisons: [...R, ...O] } : O.length ? { niv: 'orange', raisons: O } : { niv: 'vert', raisons: [] };
+}
+const bandeauVerdict = v => { const [c, bg, tx, t] = NIV[v.niv]; return `<div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:${bg};color:${tx};border:2px solid ${c}"><b style="font-size:17px">${t}</b>${v.raisons.length ? `<div style="font-size:14px;margin-top:2px">${esc(cap(v.raisons.join(', ')))}</div>` : ''}</div>`; };
+function carteMeteo(M) {
+  if (!M) return `<div class="cd"><b>Météo</b><div class="m">Pas encore de météo. Elle arrive avec tes listes : le Hangar la lit sur le site de l’IRM et des aéroports. Plus → Mettre à jour mes listes.</div></div>`;
+  const I = M.irm || {}, age = (Date.now() / 1000 - (M.t || 0)) / 3600, V = verdictMeteo(M.irm, M.metar);
+  return `<div class="cd" style="border:2px solid ${NIV[V.niv][0]}"><div class="vol"><b>Météo</b><span class="m">lue par le Hangar le ${esc(M.maj || '?')}</span></div>
+    ${age > 3 ? `<div class="alerte">Météo d’il y a ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'} : regarde les prévisions de l’IRM avant de voler.</div>` : ''}
+    ${M.irm ? `<div style="margin-top:6px"><span class="tag t-irm">IRM · ${esc(M.station)}${M.irm_heure ? ' · ' + esc(M.irm_heure) : ''}</span></div>
+      <div style="margin-top:4px;font-size:17px"><b>${degC(I.temp)}</b> · vent <b>${I.vent ?? '?'} km/h</b>${I.rafales != null ? ` · rafales <b>${I.rafales} km/h</b>` : ''}${I.dir != null ? ' · ' + dirTxt(I.dir) : ''}</div>` : ''}
+    ${bandeauVerdict(V)}
+    ${S.metOuvert ? `${(M.metar || []).map(x => `<div style="margin-top:12px"><div class="vol"><b>${esc(x.nom)} (${esc(x.icao)}) · ${x.km} km</b>${catTag(x.cat)}</div><div style="font-size:15px">${esc(cap(x.texte))}</div><code>${esc(x.brut)}</code></div>`).join('')}
+      ${M.taf && (M.taf.lignes || []).length ? `<div style="margin-top:12px"><b>Prévision ${esc(M.taf.nom)} (TAF)</b>${M.taf.lignes.map(l => `<div style="font-size:14px;margin-top:3px">${esc(l)}</div>`).join('')}<code>${esc(M.taf.brut)}</code></div>` : ''}
+      <div class="m" style="margin-top:8px">METAR = relevé météo d’un aéroport, TAF = sa prévision. VFR = bonne visibilité, nuages hauts ; MVFR / IFR = nuages bas ou mauvaise visibilité.</div>` : ''}
+    <div class="row"><button class="bt s" id="metb" style="flex:1;padding:10px;font-size:15px">${S.metOuvert ? 'Moins de détails' : 'METAR et prévision ›'}</button><a class="bt s" href="https://www.meteo.be/fr/belgique" target="_blank" rel="noopener" style="flex:1;padding:10px;font-size:15px;text-align:center;text-decoration:none">Prévisions IRM ↗</a></div></div>`;
+}
+const tagsMeteo = M => !M ? '' : `<div style="margin-top:3px">${(v => v.niv === 'vert' ? '' : `<span class="tag" style="background:${NIV[v.niv][1]};color:${NIV[v.niv][2]};border:1px solid ${NIV[v.niv][0]};font-weight:600">${v.niv === 'rouge' ? '⛔' : '⚠'} ${esc(v.raisons[0].split(' :')[0])}</span>`)(verdictMeteo(M.irm, [M.metar]))}${M.irm ? `<span class="tag t-irm">IRM ${esc(M.station || '')} · ${degC(M.irm.temp)} · vent ${M.irm.vent ?? '?'} km/h${M.irm.rafales != null ? ', rafales ' + M.irm.rafales : ''}</span>` : ''}${M.metar ? `<span class="tag ${M.metar.cat === 'VFR' ? 't-vfr' : 't-ifr'}">${esc(M.metar.icao)} · vent ${M.metar.vent_kmh} km/h${M.metar.cat ? ' · ' + esc(M.metar.cat) : ''}</span>` : ''}</div>`;
+
+// ---------- aujourd'hui
 function pAccueil() {
-  const L = D.listes(), att = enAttente(), auj = dateFr(new Date());
+  const L = D.listes(), LH = D.listesHangar() || {}, att = enAttente(), now = new Date(), auj = dateFr(now);
   const VJ = D.vols().filter(v => v.date === auj);
-  $('#main').innerHTML = `
-    ${att.length ? `<div class="cd" style="background:#FFF4E5"><b>⏳ ${att.length} élément(s) pas encore envoyé(s) au Hangar</b><button class="bt" id="env">Envoyer au Hangar</button></div>`
-      : `<div class="cd" style="background:#EEF8F1"><b>✓ Tout est envoyé au Hangar</b>${LS.get('dernier_envoi', '') ? `<div class="m">Dernier envoi : ${esc(LS.get('dernier_envoi', ''))}</div>` : ''}</div>`}
-    ${L ? `<div class="lbl">Mes drones <span class="m">· listes du ${esc(L.maj || '?')}</span></div>${(L.drones || []).filter(d => !d.externe).map(d => `<div class="cd vol" data-fi="${d.id}" style="cursor:pointer"><div>${avatar(d, '🚁')}<b>${esc(d.nom)}</b><div class="m">⏱ ${esc(hTxt(d.temps))} · ${d.nb_vols || 0} vols${d.dernier ? ' · dernier ' + esc(d.dernier) : ''}</div></div><span class="m">›</span></div>`).join('')}`
-      : `<div class="cd"><b>Première fois ?</b><div class="m">Charge la liste de tes drones et batteries : le Hangar la dépose dans OneDrive (dossier « EmirFly Hangar », fichier « listes_telephone.json »).</div><button class="bt s" id="lst0">Charger mes listes</button></div>`}
+  const B = ((L || {}).batteries || []).filter(b => !b.externe && etatBat(b).groupe !== 'reforme');
+  const nb = k => B.filter(b => chargeBat(b).statut === k).length;
+  const vieux = B.filter(b => { const c = chargeBat(b); return c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5; }).length;
+  $('#main').innerHTML = `<div class="m" style="text-transform:uppercase;letter-spacing:.5px;margin:0 2px 6px">${esc(now.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div>
+    ${L ? '' : `<div class="cd"><b>Première fois ?</b><div class="m">Charge la liste de tes drones et batteries : le Hangar la dépose dans OneDrive (dossier « EmirFly Hangar », fichier « listes_telephone.json »).</div><button class="bt s" id="lst0">Charger mes listes</button></div>`}
+    ${carteMeteo(LH.meteo)}
+    ${att.length ? `<div class="cd" style="background:#FFF4E5;border-color:#F5D9B8"><b>⏳ ${att.length} élément${att.length > 1 ? 's' : ''} pas encore envoyé${att.length > 1 ? 's' : ''} au Hangar</b><button class="bt" id="env">Envoyer au Hangar</button></div>` : ''}
+    ${B.length ? `<div class="cd" id="cbat" style="cursor:pointer"><div class="vol"><b>Mes batteries</b><span class="m">voir ›</span></div>
+      <div class="row" style="justify-content:space-between;margin-top:8px;font-size:14px">${[['chargee', 'chargée'], ['dechargee', 'déchargée'], ['stockage', 'stockage']].map(([k, t]) => `<span><span class="dot" style="background:${CHG[k][1]}"></span>${nb(k)} ${t}${nb(k) > 1 && k !== 'stockage' ? 's' : ''}</span>`).join('')}</div>
+      ${vieux ? `<div class="alerte">${vieux} chargée${vieux > 1 ? 's' : ''} depuis plus de 3 jours : à mettre en stockage</div>` : ''}</div>` : ''}
     <button class="bt" id="nv">+ Nouveau vol</button>
-    <button class="bt s" id="cr">🔧 J’ai crashé…</button>
-    <button class="bt s" id="mv">⏱ Mes vols et mes séances</button>
-    <div class="row" style="gap:8px"><button class="bt s" id="mdr">🚁 Mes drones</button><button class="bt s" id="mbt">🔋 Mes batteries</button></div>
-    <div class="row" style="gap:8px"><button class="bt s" id="msp">📍 Mes spots</button><button class="bt s" id="cam">📷 Réglages caméra</button></div>
-    <div class="row" style="gap:8px"><button class="bt s" id="abat">🔋 Ajouter une batterie</button><button class="bt s" id="adr">🚁 Ajouter un drone</button></div>
-    ${VJ.length ? `<div class="lbl">Aujourd’hui</div>${VJ.map(v => `<div class="cd vol"><div><b>${esc(drone(v.drone_id).nom || v.drone_nom)}</b> · ${esc(v.heure)} · ${minS(v.duree_s)}<div class="m">${v.batterie ? esc(v.batterie) : 'sans batterie'}${v.lieu ? ' · ' + esc(v.lieu) : ''}</div></div>${v.envoye ? '<span class="pill p-ok">envoyé</span>' : '<span class="pill p-w">⏳</span>'}</div>`).join('')}` : ''}
-    <button class="bt s" id="lst">Mettre à jour mes listes</button>`;
+    <div class="row"><button class="bt s" id="cr">🔧 J’ai crashé</button><button class="bt s" id="env2">⇪ Envoyer au Hangar</button></div>
+    ${VJ.length ? `<div class="lbl">Mes vols d’aujourd’hui</div>${VJ.map(v => `<div class="cd vol"><div><b>${esc(drone(v.drone_id).nom || v.drone_nom)}</b> · ${esc(v.heure)} · ${minS(v.duree_s)}<div class="m">${v.batterie ? esc(v.batterie) : 'sans batterie'}${v.lieu ? ' · ' + esc(v.lieu) : ''}</div></div>${v.envoye ? '<span class="pill p-ok">envoyé</span>' : '<span class="pill p-w">⏳</span>'}</div>`).join('')}` : ''}
+    ${!att.length && LS.get('dernier_envoi', '') ? `<div class="m" style="text-align:center;margin-top:12px">✓ Tout est envoyé au Hangar · dernier envoi ${esc(LS.get('dernier_envoi', ''))}</div>` : ''}`;
   if ($('#env')) $('#env').onclick = () => go('envoi');
+  $('#env2').onclick = () => go('envoi');
   $('#nv').onclick = () => go('vol', { brouillon: null });
   $('#cr').onclick = () => go('crash', { crash: null });
-  $('#mv').onclick = () => go('mesvols');
-  $('#abat').onclick = () => go('nbat', { retourVers: 'accueil' }); $('#adr').onclick = () => go('ndrone', { retourVers: 'accueil' });
-  $('#mdr').onclick = () => go('mesdrones'); $('#mbt').onclick = () => go('mesbats'); $('#msp').onclick = () => go('spots'); $('#cam').onclick = () => go('camera', { camT: null, retourCam: 'accueil' });
-  document.querySelectorAll('[data-fi]').forEach(c => c.onclick = () => go('fiche', { ficheId: idDe(c.dataset.fi) }));
-  ($('#lst') || {}).onclick = () => go('listes'); if ($('#lst0')) $('#lst0').onclick = () => go('listes');
+  if ($('#cbat')) $('#cbat').onclick = () => go('mesbats');
+  if ($('#metb')) $('#metb').onclick = () => { S.metOuvert = !S.metOuvert; pAccueil(); };
+  if ($('#lst0')) $('#lst0').onclick = () => go('listes');
+}
+
+// ---------- plus
+function pPlus() {
+  const IT = [['📍', 'Mes spots', 'ajouter un spot ici, photo, note', 'spots'], ['📷', 'Réglages caméra', 'avis de Claude d’après la photo du spot', 'camera'], ['🔧', 'J’ai crashé', 'photos des dégâts, réparations', 'crash'],
+    ['⇪', 'Envoyer au Hangar', 'fichier à mettre dans OneDrive', 'envoi'], ['↻', 'Mettre à jour mes listes', 'drones, batteries, séances, météo', 'listes'], ['🚁', 'Ajouter un drone', 'à moi, à un ami, à un client', 'ndrone'], ['🔋', 'Ajouter une batterie', 'à moi ou à un ami', 'nbat']];
+  $('#main').innerHTML = IT.map(([i, t, s, p]) => `<div class="cd vol" data-pl="${p}" style="cursor:pointer"><div class="row" style="gap:12px"><span style="font-size:21px;width:28px;text-align:center">${i}</span><div><b>${t}</b><div class="m">${s}</div></div></div><span class="m">›</span></div>`).join('')
+    + `<div class="m" style="text-align:center;margin-top:16px">EmirFly Hangar · app iPhone · version ${VERSION_APP}${(D.listesHangar() || {}).maj ? `<br>listes du Hangar : ${esc(D.listesHangar().maj)}` : ''}</div>`;
+  document.querySelectorAll('[data-pl]').forEach(c => c.onclick = () => { const p = c.dataset.pl;
+    if (p === 'camera') go('camera', { camT: null, retourCam: 'plus' }); else if (p === 'crash') go('crash', { crash: null });
+    else if (p === 'ndrone') go('ndrone', { retourVers: 'plus', nd: null }); else if (p === 'nbat') go('nbat', { retourVers: 'plus', nb: null }); else go(p); });
 }
 
 // ---------- mes vols : temps de vol + séances (résumé du Hangar + vols du téléphone pas encore envoyés)
@@ -92,6 +147,10 @@ const hm = sec => { sec = Math.round(sec || 0); const h = Math.floor(sec / 3600)
 const JOURS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const jourDe = d => { const [j, m, a] = d.split('/').map(Number); return JOURS[new Date(a, m - 1, j).getDay()] || ''; };
 const cleD = d => { const [j, m, a] = (d || '01/01/1900').split('/'); return a + m + j; };
+const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+const jourLong = d => { const [j, m, a] = String(d || '').split('/').map(Number); if (!a) return d || ''; return `${jourDe(d)}. ${j} ${MOIS[m - 1]}${a !== new Date().getFullYear() ? ' ' + a : ''}`; };
+const COULEURS_DR = ['#E8590C', '#378ADD', '#2F9E44', '#9C36B5', '#C2255C', '#0B7285'];
+const couleurDr = nom => { const L = (((D.listes() || {}).drones) || []).filter(d => !d.externe).map(d => d.nom), i = L.indexOf(nom); return i < 0 ? '#888780' : COULEURS_DR[i % COULEURS_DR.length]; };
 function seancesTout() {   // séances du Hangar + vols encodés ici et pas encore envoyés (⏳)
   const L = D.listesHangar() || {}, S0 = JSON.parse(JSON.stringify(L.seances || [])), par = Object.fromEntries(S0.map(x => [x.date, x]));
   for (const v of D.vols().filter(v => !v.envoye && !(v.pilote || '').trim())) {
@@ -113,18 +172,21 @@ function pMesVols() {
       [['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][now.getMonth()], hm((memeMois ? sec(C.mois, C.mois_s) : 0) + plusM), `${(memeMois ? C.nb_mois || 0 : 0) + att.filter(v => (v.date || '').endsWith(mo)).length} vols`]]
       .map(([t, v, n]) => `<div class="cd" style="flex:1;text-align:center;margin:0"><div class="m">${esc(t)}</div><b style="font-size:20px">${esc(v)}</b><div class="m">${esc(n.replace(/^([01]) vols$/, '$1 vol'))}</div></div>`).join('')}</div>
     <div class="m" style="margin:6px 2px 0">Total = ton carnet du pilote (carnet papier + Hangar)${att.length ? ` + ${att.length} vol(s) ⏳ pas encore envoyé(s)` : ''}. ${L.maj ? `Mis à jour le ${esc(L.maj)}.` : 'Charge tes listes pour voir ton total.'}</div>
-    <div class="lbl">Séances</div>
-    ${SE.map((x, i) => { const dr = [...new Set(x.vols.map(v => v.drone))], nbParDrone = dr.map(d => `${d}${dr.length > 1 ? ' ' + x.vols.filter(v => v.drone === d).length : ''}`);
-      return `<div class="cd" data-se="${i}" style="cursor:pointer"><div class="vol"><b>${esc(jourDe(x.date))} ${esc(x.date.slice(0, 5))}${x.date.slice(6) !== an ? '/' + esc(x.date.slice(8)) : ''}</b><b>${esc(minS(x.duree_s))}</b></div>
-        <div class="m">${esc(nbParDrone.join(' · '))} · ${x.nb} vol${x.nb > 1 ? 's' : ''}${x.lieu ? ' · ' + esc(x.lieu) : ''}${x.vols.some(v => v.attente) ? ' · ⏳' : ''}</div></div>`; }).join('') || '<div class="m">Pas encore de séance. Charge tes listes depuis OneDrive (accueil → Mettre à jour mes listes).</div>'}`;
+    ${SE.map((x, i) => { const dr = [...new Set(x.vols.map(v => v.drone))], [, mm, aa] = x.date.split('/'), mois = `${MOIS[+mm - 1]} ${aa}`, prev = i ? SE[i - 1].date.split('/') : null;
+      const titreMois = !prev || prev[1] !== mm || prev[2] !== aa ? `<div class="lbl" style="text-transform:uppercase;letter-spacing:.5px;margin-top:18px">${esc(mois)}</div>` : '';
+      return `${titreMois}<div class="cd" data-se="${i}" style="cursor:pointer"><div class="vol"><b style="font-size:17px">${esc(jourLong(x.date))}</b><b>${esc(minS(x.duree_s))}</b></div>
+        ${x.lieu ? `<div class="m">${esc(x.lieu)}</div>` : ''}${tagsMeteo(x.meteo)}
+        ${dr.map(d => { const V = x.vols.filter(v => v.drone === d), n = V.reduce((t, v) => t + (v.nb || 1), 0);
+          return `<div class="bar" style="border-color:${couleurDr(d)}"><b>${esc(d)}</b> · ${n} vol${n > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}${V.some(v => v.crash) ? ' · 🔧' : ''}${V.some(v => v.attente) ? ' · ⏳' : ''}</div>`; }).join('')}</div>`; }).join('') || '<div class="m">Pas encore de séance. Charge tes listes depuis OneDrive (accueil → Mettre à jour mes listes).</div>'}`;
   document.querySelectorAll('[data-se]').forEach(c => c.onclick = () => { S.seanceObj = SE[+c.dataset.se]; go('seance', { seance: SE[+c.dataset.se].date }); });
 }
-const COULEURS_DR = ['#E8590C', '#378ADD', '#2F9E44', '#9C36B5', '#C2255C', '#0B7285'];
 function pSeance() {
   const x = S.seanceObj; if (!x) return go('mesvols');
   const dr = [...new Set(x.vols.map(v => v.drone))], packs = new Set(x.vols.map(v => v.batterie).filter(Boolean));
   $('#main').innerHTML = `<div class="cd"><div class="vol"><b>Total</b><b>${esc(minS(x.duree_s))}</b></div><div class="m">${x.nb} vol${x.nb > 1 ? 's' : ''} · ${dr.length} drone${dr.length > 1 ? 's' : ''}${packs.size ? ` · ${packs.size} pack${packs.size > 1 ? 's' : ''}` : ''}${x.lieu ? ' · ' + esc(x.lieu) : ''}</div></div>
-    ${dr.map((d, k) => { const V = x.vols.filter(v => v.drone === d), col = COULEURS_DR[k % COULEURS_DR.length], dd = ((D.listes() || {}).drones || []).find(y => y.nom === d) || {};   // version 19 : nom du drone bien visible
+    ${x.meteo ? `<div class="cd"><b>Météo de la séance</b>${bandeauVerdict(verdictMeteo(x.meteo.irm, [x.meteo.metar])).replace('Pas bon pour voler', 'Conditions difficiles').replace('Bon pour voler', 'Bonnes conditions')}${x.meteo.irm ? `<div style="margin-top:4px"><span class="tag t-irm">IRM · ${esc(x.meteo.station || '')}</span> ${degC(x.meteo.irm.temp)} · vent ${x.meteo.irm.vent ?? '?'} km/h${x.meteo.irm.rafales != null ? ', rafales ' + x.meteo.irm.rafales + ' km/h' : ''}${x.meteo.irm.dir != null ? ' · ' + dirTxt(x.meteo.irm.dir) : ''}</div>` : ''}
+      ${x.meteo.metar ? `<div style="margin-top:6px"><span class="tag ${x.meteo.metar.cat === 'VFR' ? 't-vfr' : 't-ifr'}">${esc(x.meteo.metar.nom)} (${esc(x.meteo.metar.icao)})${x.meteo.metar.cat ? ' · ' + esc(x.meteo.metar.cat) : ''}</span> ${esc(cap(x.meteo.metar.texte))}<code>${esc(x.meteo.metar.brut)}</code></div>` : ''}</div>` : ''}
+    ${dr.map((d, k) => { const V = x.vols.filter(v => v.drone === d), col = couleurDr(d), dd = ((D.listes() || {}).drones || []).find(y => y.nom === d) || {};   // version 19 : nom du drone bien visible
       return `<div class="row" style="gap:10px;margin:18px 0 8px">${avatar(dd, '🚁').replace('margin:-4px 6px -4px -6px', 'margin:0').replace(/26px/g, '34px')}<div><div style="font-size:19px;font-weight:700">${esc(d)}</div><div class="m">${V.length} vol${V.length > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}</div></div></div>
       ${V.map(v => `<div class="cd" style="border-left:5px solid ${col}"><div class="vol"><span>${esc(v.heure)} · ${esc(v.nom)}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? ' · pas encore envoyé ⏳' : ''}</div></div>`).join('')}`; }).join('')}`;
 }
@@ -468,7 +530,7 @@ function pMesBats() {
   const ligne = b => { const e = etatBat(b), c = chargeBat(b), vieux = c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5;
     return `<div class="cd vol" data-fb="${b.id}" style="cursor:pointer;${e.groupe === 'reforme' ? 'opacity:.6' : ''}"><div class="row" style="gap:10px;align-items:flex-start">
     <a data-cs="${b.id}" style="padding:6px;margin:-4px 0 0 -6px" aria-label="Changer le statut de charge">${pointCharge(b, 18)}</a>
-    <div><b>${esc(batNom(b))}</b><div class="m">${c.statut ? `${CHG[c.statut][0]} depuis ${depuis(c.date)}` : 'charge ?'} · ${c.cycles} cycle${c.cycles > 1 ? 's' : ''}${c.local ? ' ⏳' : ''}${e.groupe !== 'service' ? ` · <span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>` : ''}</div>
+    ${b.photo ? `<img class="av" src="${b.photo}" alt="">` : ''}<div><b>${esc(batNom(b))}</b><div class="m">${c.statut ? `${CHG[c.statut][0]} depuis ${depuis(c.date)}` : 'charge ?'} · ${c.cycles} cycle${c.cycles > 1 ? 's' : ''}${c.local ? ' ⏳' : ''}${e.groupe !== 'service' ? ` · <span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>` : ''}</div>
     ${vieux ? '<div class="m" style="color:#C2410C;font-weight:600">Chargée depuis plus de 3 jours : mets-la en stockage</div>' : ''}</div></div><span class="m">›</span></div>`; };
   const G = g => L.filter(b => etatBat(b).groupe === g);
   $('#main').innerHTML = `${[['service', 'En service'], ['surveiller', 'À surveiller']].map(([g, t]) => G(g).length ? `<div class="lbl">${t} (${G(g).length})</div>${G(g).map(ligne).join('')}` : '').join('')}
@@ -486,26 +548,57 @@ function pFicheBat() {
   const e = etatBat(b), f2 = n => n == null ? '' : Number(n).toFixed(2).replace('.', ',');
   const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
   const hist = D.nouv().etats.filter(x => x.battery_id === b.id);
-  $('#main').innerHTML = `<button class="bt s" id="edit" style="margin:0 0 10px">✎ Modifier cette batterie${b.modifie ? ' ⏳' : ''}</button>${b.photo ? `<img src="${b.photo}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px">` : ''}
-    <div class="cd"><b style="font-size:17px">${esc(batNom(b))}</b><div style="margin-top:6px"><span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>${e.local ? ' <span class="m">⏳ changé sur le téléphone, pas encore envoyé</span>' : ''}</div></div>
+  $('#main').innerHTML = `<div class="cd"><b style="font-size:18px">${esc(batNom(b))}</b><div style="margin-top:6px"><span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>${e.local ? ' <span class="m">⏳ changé sur le téléphone, pas encore envoyé</span>' : ''}</div>
+      <div id="bph" style="margin-top:10px;cursor:pointer">${b.photo ? `<img src="${b.photo}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px"><div class="m" style="text-align:center">Touche la photo pour la changer</div>` : '<div style="border:1px dashed #C9CED6;border-radius:12px;padding:18px;text-align:center;color:#5F6472">📷 Ajouter une photo de l’étiquette</div>'}</div></div>
     ${(() => { const c = chargeBat(b), H = [...D.nouv().charges.filter(x => x.battery_id === b.id && (!x.envoye || x.date_iso > majListes())).map(x => Object.assign({ ici: !x.envoye }, x)), ...(b.charges || [])].sort((a, d) => (Date.parse(d.date_iso) || 0) - (Date.parse(a.date_iso) || 0)).slice(0, 6);
       return `<div class="cd"><div class="m">Statut de charge</div><div class="row" style="gap:6px;margin-top:6px">${Object.entries(CHG).map(([k, [t, col, bg, tx]]) => `<button class="chip" data-ch="${k}" style="flex:1;padding:12px 4px;background:${bg};color:${tx};font-weight:600;border:${c.statut === k ? '2px solid ' + col : '1px solid #DDE1E7'}">● ${t}</button>`).join('')}</div>
         <div class="m" style="margin-top:6px">${c.statut ? CHG[c.statut][0] + ' depuis ' + depuis(c.date) : 'Pas encore indiqué'}${c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5 ? ' · <b style="color:#C2410C">mets-la en stockage</b>' : ''}</div>
         <div style="margin-top:8px"><b style="font-size:20px">${c.cycles} cycle${c.cycles > 1 ? 's' : ''}</b> <span class="m">(+1 à chaque passage à « Chargée »)</span></div>
         ${H.length ? `<div class="m" style="margin-top:6px">${H.map(x => { const d = new Date(x.date_iso); return `${d.toLocaleDateString('fr-BE')} ${d.toTimeString().slice(0, 5)} · ${CHG[x.statut] ? CHG[x.statut][0].toLowerCase() : x.statut}${x.vol || /vol/.test(x.source || '') ? ' (après vol)' : ''}${x.cycle ? ' (+1 cycle)' : ''}${x.ici ? ' ⏳' : ''}`; }).join('<br>')}</div>` : ''}</div>`; })()}
+    <div class="row"><button class="bt s" id="edit" style="margin:0 0 10px">✎ Modifier${b.modifie ? ' ⏳' : ''}</button><button class="bt s" id="dup" style="margin:0 0 10px">⧉ Dupliquer</button></div>
     <div class="cd">${champ('Marque et modèle', [b.marque, b.modele].filter(Boolean).join(' '))}${champ('Capacité', b.capacite ? b.capacite + ' mAh' : 'à remplir')}${champ('Cellules', [b.cellules, b.chimie].filter(Boolean).join(' · '))}
       ${champ('Décharge', b.decharge_c)}${champ('Prise', b.prise)}${champ('Achetée le', b.date_achat)}${champ('Drones', (b.drones_noms || []).join(', '))}
       ${champ('Vols', b.nb_vols ? `${b.nb_vols} vol${b.nb_vols > 1 ? 's' : ''}${b.dernier ? ' · dernier ' + b.dernier : ''}${b.creux != null ? ' · creux ' + f2(b.creux) + ' V/cellule' : ''}` : 'pas encore de vol')}
       ${b.notes ? `<div class="m">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(b.notes)}</div>` : ''}
       ${hist.length ? `<div class="m">Sur le téléphone</div>${hist.map(x => `<div style="font-size:14px">${esc(x.date)} · ${esc(x.etat)}${(x.raisons || []).length ? ' : ' + esc(x.raisons.join(', ')) : ''}${x.note ? ' · ' + esc(x.note) : ''}${x.envoye ? '' : ' ⏳'}</div>`).join('')}` : ''}</div>
     ${e.groupe === 'service' ? '<button class="bt" id="decl" style="background:#C92A2A">⚠ Elle n’est plus bonne…</button>' : '<button class="bt s" id="decl">⚠ Changer l’état…</button><button class="bt ok" id="remet">✓ Remettre en service</button>'}
-    <div class="m" style="margin-top:8px">Les détails se modifient dans le Hangar (page Batterie).</div>`;
+    ${blocMesures(b)}`;
+  lierMesures(b);
+  $('#bph').onclick = () => go('editbat', { ed: null });
   $('#decl').onclick = () => go('declasser', { decl: null });
   $('#edit').onclick = () => go('editbat', { ed: null });
+  $('#dup').onclick = () => go('dupbat', { dupn: '' });
   document.querySelectorAll('[data-ch]').forEach(x => x.onclick = () => { const av = chargeBat(b); changerCharge(b, x.dataset.ch); const ap = chargeBat(b); toast(ap.cycles > av.cycles ? `Chargée : cycle ${ap.cycles}` : CHG[x.dataset.ch][0]); pFicheBat(); });
   if ($('#remet')) $('#remet').onclick = () => { const N = D.nouv(); N.etats.push({ uid: uid(), battery_id: b.id, etat: 'En service', raisons: [], note: '', date: dateFr(new Date()), date_iso: new Date().toISOString(), envoye: false }); LS.set('nouveaux', N); toast('Remise en service'); pFicheBat(); };
 }
 const RAISONS = ['Chute de tension', 'Gonflée', 'Chauffe', 'Moins d’autonomie', 'Choc / crash', 'Cellule déséquilibrée'];
+// version 25 : mesures au chargeur (IR = résistance interne de chaque cellule, tension au repos, mAh remis par le chargeur)
+const nbCell = b => parseInt(String(b.cellules || '').replace(/\D/g, '')) || 0;
+const num = v => parseFloat(String(v).replace(',', '.'));
+function blocMesures(b) {
+  const n = nbCell(b) || 6, MS = [...D.nouv().mesures.filter(x => x.battery_id === b.id && !x.envoye).map(x => Object.assign({ ici: true }, x)), ...(b.mesures || [])].slice(0, 3);
+  const champs = (k, ph) => `<div class="row" style="flex-wrap:wrap;gap:6px">${Array.from({ length: n }, (_, i) => `<input data-${k}="${i}" inputmode="decimal" placeholder="C${i + 1}${ph}" style="width:calc(33.3% - 4px);padding:9px 8px">`).join('')}</div>`;
+  return `<div class="cd" style="margin-top:12px"><b>Mesures au chargeur</b>
+    ${MS.length ? MS.map(x => { const ir = (x.ir || []).map(num).filter(v => !isNaN(v)), med = ir.length ? [...ir].sort((a, c) => a - c)[Math.floor(ir.length / 2)] : 0;
+      return `<div style="font-size:14px;margin-top:6px;border-top:1px solid #EEF0F3;padding-top:6px"><b>${esc(x.date)}</b>${x.ici ? ' ⏳' : ''}${ir.length ? ` · IR ${ir.map(v => v > med * 1.5 && v - med > 3 ? `<b style="color:#C92A2A">${String(v).replace('.', ',')}</b>` : String(v).replace('.', ',')).join(' / ')} mΩ` : ''}${x.mah ? ` · ${esc(x.mah)} mAh` : ''}${(x.repos || []).length ? ` · repos ${(x.repos || []).join(' / ')} V` : ''}${x.notes ? `<div class="m">${esc(x.notes)}</div>` : ''}</div>`; }).join('')
+      : '<div class="m">Pas encore de mesure.</div>'}
+    <div class="lbl">IR de chaque cellule (mΩ)${nbCell(b) ? '' : ' · nombre de cellules inconnu : remplis celles que tu as'}</div>${champs('ir', '')}
+    <div class="lbl">Tension au repos de chaque cellule (V) · facultatif</div>${champs('rv', '')}
+    <div class="lbl">mAh remis par le chargeur · facultatif</div><input id="mah" inputmode="numeric" placeholder="ex. 1012">
+    <div class="lbl">Note · facultatif</div><input id="mno" placeholder="ex. après 3 vols, chargeur ISDT">
+    <button class="bt" id="msv">Enregistrer la mesure</button>
+    <div class="m" style="margin-top:6px">IR = résistance interne. Une cellule à plus de 1,5 à 2 fois les autres est faible. Écart de tension au repos : moins de 0,02 V = sain, plus de 0,05 V = faible.</div></div>`;
+}
+function lierMesures(b) {
+  const lis = k => [...document.querySelectorAll(`[data-${k}]`)].map(i => i.value.trim()).filter(Boolean);
+  $('#msv').onclick = () => { const ir = lis('ir'), rv = lis('rv'), mah = $('#mah').value.trim(), notes = $('#mno').value.trim();
+    if (!ir.length && !rv.length && !mah) return toast('Remplis au moins une valeur');
+    const N = D.nouv(); N.mesures.push({ uid: uid(), battery_id: b.id, date: dateFr(new Date()), date_iso: new Date().toISOString(), ir, repos: rv, mah, notes, envoye: false }); LS.set('nouveaux', N);
+    const v = ir.map(num).filter(x => !isNaN(x)), med = v.length ? [...v].sort((a, c) => a - c)[Math.floor(v.length / 2)] : 0, fai = v.map((x, i) => x > med * 1.5 && x - med > 3 ? i + 1 : 0).filter(Boolean);
+    const r = rv.map(num).filter(x => !isNaN(x)), ec = r.length > 1 ? Math.max(...r) - Math.min(...r) : 0;
+    toast(fai.length ? `Mesure gardée · cellule ${fai.join(', ')} : IR bien plus haute que les autres, à surveiller` : ec > 0.05 ? `Mesure gardée · écart au repos ${ec.toFixed(2).replace('.', ',')} V : cellule faible ?` : 'Mesure gardée ⏳ (envoyée au prochain envoi)');
+    pFicheBat(); };
+}
 function pDeclasser() {
   const b = bat(S.batId); if (!b.id) return go('mesbats');
   const T = S.decl = S.decl || { etat: 'À surveiller', raisons: [], note: '' };
@@ -558,6 +651,25 @@ function pEditBat() {
     if (!Object.keys(ch).length) return go('fichebat');
     enregistrerModif('batterie', b, ch); S.ed = null; toast(ch.photo_cles ? 'Batterie modifiée, photos gardées' : 'Batterie modifiée'); go('fichebat'); };
 }
+// version 24 : dupliquer un pack (plusieurs identiques) : tout est copié sauf cycles, statut, mesures, vols, notes
+const numerosDe = t => { const out = []; for (const x of String(t || '').matchAll(/(\d+)\s*[-–à]\s*(\d+)|(\w+)/g)) { if (x[1]) { const a = +x[1], z = +x[2]; if (z - a >= 0 && z - a <= 50) for (let i = a; i <= z; i++) out.push(String(i)); } else if (x[3]) out.push(x[3]); } return [...new Set(out)]; };
+function pDupBat() {
+  const b = bat(S.batId); if (!b.id) return go('mesbats');
+  $('#main').innerHTML = `<div class="cd"><b>${esc(batNom(b))}</b></div>
+    <div class="lbl">Numéros des nouveaux packs</div><input id="dn" inputmode="numeric" placeholder="ex. 45, 46, 47 ou 45-47" value="${esc(S.dupn || '')}">
+    <div class="cd" style="margin-top:10px"><div class="m">Copié</div><div style="font-size:14px">marque, modèle, capacité, cellules, LiPo/LiHV, décharge, prise, date d’achat, drones liés, photo</div>
+      <div class="m" style="margin-top:6px">Pas copié (propre à chaque pack)</div><div style="font-size:14px">cycles, statut de charge, mesures au chargeur, vols, notes</div></div>
+    <button class="bt" id="ok">Créer les packs</button><div class="m" style="margin-top:8px">Envoyés au Hangar au prochain envoi.</div>`;
+  $('#ok').onclick = () => { const L = numerosDe($('#dn').value); if (!L.length) return toast('Tape au moins un numéro');
+    const pris = new Set(((D.listes() || {}).batteries || []).filter(x => !x.externe).map(x => String(x.numero)));
+    const ok = L.filter(n => !pris.has(n)), non = L.filter(n => pris.has(n));
+    if (!ok.length) return toast(`Déjà pris : n° ${non.join(', ')}`);
+    const N = D.nouv();
+    for (const n of ok) N.batteries.push({ id: 'n_' + uid(), copie_de: b.id, numero: n, marque: b.marque || '', modele: b.modele || '', capacite: b.capacite || '', cellules: b.cellules || '', chimie: b.chimie || '',
+      decharge_c: b.decharge_c || '', prise: b.prise || '', date_achat: b.date_achat || '', externe: false, proprietaire: '', drones: (b.drones || []).slice(), drones_noms: (b.drones_noms || []).slice(),
+      nouveau: true, envoye: false, photo: b.photo || null, photo_cles: String(b.id).startsWith('n_') ? (b.photo_cles || []) : [] });
+    LS.set('nouveaux', N); toast(`${ok.length} pack(s) créé(s) : n° ${ok.join(', ')}${non.length ? ' · déjà pris : ' + non.join(', ') : ''}`); go('mesbats'); };
+}
 function pEditDrone() {
   const d = drone(S.ficheId); if (!d.nom) return go('mesdrones');
   const C = ['nom', 'categorie', 'fc', 'betaflight', 'cellules', 'moteurs', 'helices', 'video', 'radio', 'notes'];
@@ -606,9 +718,9 @@ function pCrash() {
 const enBase64 = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
 async function pEnvoi() {
   const V = D.vols().filter(v => !v.envoye), E = D.entr().filter(e => !e.envoye), N = D.nouv(), ND = N.drones.filter(x => !x.envoye), NB = N.batteries.filter(x => !x.envoye);
-  const NS = N.spots.filter(x => !x.envoye), PD = N.photos_drones.filter(x => !x.envoye), RC = N.reglages.filter(x => !x.envoye), EB = N.etats.filter(x => !x.envoye), CH = N.charges.filter(x => !x.envoye), MO = N.modifs.filter(x => !x.envoye);
+  const NS = N.spots.filter(x => !x.envoye), PD = N.photos_drones.filter(x => !x.envoye), RC = N.reglages.filter(x => !x.envoye), EB = N.etats.filter(x => !x.envoye), CH = N.charges.filter(x => !x.envoye), MO = N.modifs.filter(x => !x.envoye), MS = N.mesures.filter(x => !x.envoye);
   const tailleMo = E.reduce((t, e) => t + e.medias.reduce((a, m) => a + (m.taille || 0), 0), 0) / 1e6 * 1.37;
-  $('#main').innerHTML = `<div class="cd"><b>${V.length} vol(s) · ${E.length} crash / entretien${ND.length ? ` · ${ND.length} nouveau(x) drone(s)` : ''}${NB.length ? ` · ${NB.length} nouvelle(s) batterie(s)` : ''}${NS.length ? ` · ${NS.length} spot(s)` : ''}${PD.length ? ` · ${PD.length} photo(s) de drone` : ''}${RC.length ? ` · ${RC.length} réglage(s) caméra` : ''}${EB.length ? ` · ${EB.length} batterie(s) déclassée(s)` : ''}${CH.length ? ` · ${CH.length} statut(s) de charge` : ''}${MO.length ? ` · ${MO.length} modification(s)` : ''}</b><div class="m">Fichier d’environ ${Math.max(0.1, tailleMo).toFixed(1).replace('.', ',')} Mo${tailleMo > 80 ? ' : vidéos lourdes, préfère le Wi-Fi' : ''}</div></div>
+  $('#main').innerHTML = `<div class="cd"><b>${V.length} vol(s) · ${E.length} crash / entretien${ND.length ? ` · ${ND.length} nouveau(x) drone(s)` : ''}${NB.length ? ` · ${NB.length} nouvelle(s) batterie(s)` : ''}${NS.length ? ` · ${NS.length} spot(s)` : ''}${PD.length ? ` · ${PD.length} photo(s) de drone` : ''}${RC.length ? ` · ${RC.length} réglage(s) caméra` : ''}${EB.length ? ` · ${EB.length} batterie(s) déclassée(s)` : ''}${CH.length ? ` · ${CH.length} statut(s) de charge` : ''}${MO.length ? ` · ${MO.length} modification(s)` : ''}${MS.length ? ` · ${MS.length} mesure(s) au chargeur` : ''}</b><div class="m">Fichier d’environ ${Math.max(0.1, tailleMo).toFixed(1).replace('.', ',')} Mo${tailleMo > 80 ? ' : vidéos lourdes, préfère le Wi-Fi' : ''}</div></div>
     <div class="cd"><b>Comment faire</b><ol style="margin:6px 0 0 18px;padding:0"><li>Touche « Créer le fichier ».</li><li>Choisis <b>« Enregistrer dans Fichiers »</b>.</li><li>Va dans <b>OneDrive → EmirFly Hangar → Téléphone</b>, puis « Enregistrer ».</li></ol>
       <div class="m" style="margin-top:6px">Le Hangar du PC l’importera tout seul au démarrage (vols, crashs, photos).</div></div>
     <button class="bt" id="go">Créer le fichier</button><div id="apres"></div>`;
@@ -623,7 +735,7 @@ async function pEnvoi() {
       y.photo = P[0] || null; y.photos = P; out.push(y); } return out; };
     const avecCle = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x); delete y.mini; const bl = x.cle ? await media.get(x.cle) : null; y.photo = bl ? { nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) } : null; out.push(y); } return out; };
     const contenu = JSON.stringify({ format: 'emirfly-telephone', version: 2, envoi_id: id, cree: now.toISOString(), nouveaux_drones: await avecPhoto(ND), nouvelles_batteries: await avecPhoto(NB), vols: V, entretiens: ent,
-      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC), etats_batteries: EB, charges_batteries: CH, modifications: await avecPhoto(MO.map(x => Object.assign({}, x, { photo_cles: (x.champs || {}).photo_cles || [] }))) });
+      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC), etats_batteries: EB, charges_batteries: CH, mesures_batteries: MS, modifications: await avecPhoto(MO.map(x => Object.assign({}, x, { photo_cles: (x.champs || {}).photo_cles || [] }))) });
     const nom = `emirfly_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
     const fichier = new File([contenu], nom, { type: 'application/json' });
     let partage = false;
@@ -635,7 +747,7 @@ async function pEnvoi() {
       LS.set('vols', D.vols().map(v => V.find(x => x.uid === v.uid) ? Object.assign(v, { envoye: true, envoi: id }) : v));
       LS.set('entretiens', D.entr().map(e => E.find(x => x.uid === e.uid) ? Object.assign(e, { envoye: true, envoi: id }) : e));
       const N2 = D.nouv(); N2.drones.forEach(x => { if (ND.find(y => y.id === x.id)) x.envoye = true; }); N2.batteries.forEach(x => { if (NB.find(y => y.id === x.id)) x.envoye = true; });
-      N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; }); N2.etats.forEach(x => { if (EB.find(y => y.uid === x.uid)) x.envoye = true; }); N2.charges.forEach(x => { if (CH.find(y => y.uid === x.uid)) x.envoye = true; }); N2.modifs.forEach(x => { if (MO.find(y => y.uid === x.uid)) x.envoye = true; });
+      N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; }); N2.etats.forEach(x => { if (EB.find(y => y.uid === x.uid)) x.envoye = true; }); N2.charges.forEach(x => { if (CH.find(y => y.uid === x.uid)) x.envoye = true; }); N2.modifs.forEach(x => { if (MO.find(y => y.uid === x.uid)) x.envoye = true; }); N2.mesures.forEach(x => { if (MS.find(y => y.uid === x.uid)) x.envoye = true; });
       N2.charges = N2.charges.filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 30 * 864e5);
       for (const x of N2.photos_drones) if (PD.find(y => y.id === x.id)) { x.envoye = true; await media.del(x.cle); }
       N2.photos_drones = N2.photos_drones.filter(x => !x.envoye); LS.set('nouveaux', N2);
