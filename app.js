@@ -287,7 +287,7 @@ function pNouveauDrone() {
 }
 function pNouvelleBatterie() {
   const L = D.listes() || { drones: [] }, B0 = S.brouillon || {};
-  const T = S.nb = S.nb || { numero: '', capacite: '', cellules: '6S', a_moi: true, proprietaire: '', drones: B0.drone_id ? [B0.drone_id] : [] };
+  const T = S.nb = S.nb || { numero: '', capacite: '', cellules: '', a_moi: true, proprietaire: '', drones: B0.drone_id ? [B0.drone_id] : [] };
   $('#main').innerHTML = `${champPhoto(T, 'Photos de l’étiquette (une ou plusieurs : l’IA du PC lira marque, mAh, S, C, poids)', true)}
     <div class="m" style="margin:-4px 2px 6px">Les cases ci-dessous sont facultatives : à l’arrivée au PC, l’IA remplit ce qui manque, puis tu vérifies dans le Hangar (page Batterie).</div>
     <div class="lbl">Nom (marque et modèle)</div><input id="no2" placeholder="ex. Tattu R-Line V5.0 (facultatif si photo)" value="${esc(T.nom || '')}">
@@ -526,7 +526,7 @@ function pDeclasser() {
 // ---------- version 20 : ✎ Modifier une batterie ou un drone (envoyé au Hangar au prochain envoi)
 function enregistrerModif(genre, x, champs) {
   const N = D.nouv(), nouveau = String(x.id).startsWith('n_');
-  if (nouveau) { const L = genre === 'batterie' ? N.batteries : N.drones, y = L.find(z => z.id === x.id); if (y) Object.assign(y, champs); }   // pas encore au Hangar : on corrige directement
+  if (nouveau) { const L = genre === 'batterie' ? N.batteries : N.drones, y = L.find(z => z.id === x.id); if (y) { const pc = champs.photo_cles; delete champs.photo_cles; Object.assign(y, champs); if (pc) y.photo_cles = [...(y.photo_cles || []), ...pc]; } }   // pas encore au Hangar : on corrige directement
   else N.modifs.push({ uid: uid(), genre, id: x.id, champs, date_iso: new Date().toISOString(), envoye: false });
   LS.set('nouveaux', N);
 }
@@ -536,8 +536,10 @@ function formChamps(T, champs) {
 function pEditBat() {
   const b = bat(S.batId); if (!b.id) return go('mesbats');
   const L = D.listes() || { drones: [] }, T = S.ed = S.ed || { marque: b.marque || '', modele: b.modele || '', capacite: b.capacite || '', cellules: b.cellules || '', decharge_c: b.decharge_c || '', prise: b.prise || '',
-    numero: b.numero || '', date_achat: b.date_achat || '', cycles_avant: '', notes: b.notes || '', drones: (b.drones || []).slice() };
+    numero: b.numero || '', date_achat: b.date_achat || '', cycles_avant: '', notes: b.notes || '', drones: (b.drones || []).slice(), photos: [] };
   $('#main').innerHTML = `<div class="cd"><b>${esc(batNom(b))}</b></div>
+    ${b.photo ? `<div class="m" style="margin-top:8px">Photo actuelle</div><img src="${b.photo}" style="width:96px;height:96px;object-fit:cover;border-radius:12px">` : ''}
+    ${champPhoto(T, b.photo ? 'Nouvelles photos de l’étiquette (facultatif)' : 'Photos de l’étiquette (une ou plusieurs)', true)}
     ${formChamps(T, [['marque', 'Marque', 'ex. Tattu'], ['modele', 'Modèle', 'ex. R-Line V5.0'], ['capacite', 'Capacité (mAh)', 'ex. 1200', 'numeric']])}
     <div class="lbl">Cellules</div><div class="chips">${['1S', '2S', '3S', '4S', '6S'].map(c => `<button class="chip ${T.cellules === c ? 'on' : ''}" data-ce="${c}">${c}</button>`).join('')}</div>
     ${formChamps(T, [['decharge_c', 'Décharge', 'ex. 150C'], ['prise', 'Prise', 'ex. XT60'], ['numero', 'Numéro écrit sur le pack', 'ex. 53'], ['date_achat', 'Date d’achat', 'ex. 12/2023'], ['cycles_avant', 'Cycles d’avant l’app (si tu les connais)', 'ex. 30', 'numeric']])}
@@ -545,14 +547,16 @@ function pEditBat() {
     <div class="lbl">Notes</div><textarea id="nt">${esc(T.notes)}</textarea>
     <button class="bt" id="ok">Enregistrer</button><div class="m" style="margin-top:8px">Effet tout de suite sur le téléphone ; envoyé au Hangar au prochain envoi (⏳).</div>`;
   const lit = () => { document.querySelectorAll('[data-k]').forEach(i => T[i.dataset.k] = i.value.trim()); T.notes = $('#nt').value.trim(); };
+  lierPhoto(T, () => { lit(); pEditBat(); }, true);   // version 23 : appareil photo ou photothèque
   document.querySelectorAll('[data-ce]').forEach(x => x.onclick = () => { lit(); T.cellules = x.dataset.ce; pEditBat(); });
   document.querySelectorAll('[data-bd]').forEach(x => x.onclick = () => { lit(); const id = idDe(x.dataset.bd); T.drones = T.drones.includes(id) ? T.drones.filter(y => y !== id) : [...T.drones, id]; pEditBat(); });
   $('#ok').onclick = () => { lit(); if (T.capacite && !/^\d{2,5}$/.test(T.capacite.replace(/\s|mah/gi, ''))) return toast('Capacité : un nombre en mAh, ex. 1200');
     const ch = {}; ['marque', 'modele', 'capacite', 'cellules', 'decharge_c', 'prise', 'numero', 'date_achat', 'notes'].forEach(k => { const v = k === 'capacite' ? T.capacite.replace(/\s|mah/gi, '') : T[k]; if ((b[k] || '') !== v) ch[k] = v; });
     if (T.cycles_avant !== '') { ch.cycles_avant = T.cycles_avant.replace(/\D/g, ''); ch.cycles = (+b.cycles || 0) - (+b.cycles_avant_hangar || 0) + (+ch.cycles_avant || 0); }
     if (JSON.stringify((b.drones || []).slice().sort()) !== JSON.stringify(T.drones.slice().sort())) { ch.drones = T.drones; ch.drones_noms = T.drones.map(i => (drone(i) || {}).nom || ''); }
+    if ((T.photos || []).length) { ch.photo = T.photos[0].mini; ch.photo_cles = T.photos.map(x => x.cle); }   // photos envoyées au Hangar (l'IA y lit l'étiquette)
     if (!Object.keys(ch).length) return go('fichebat');
-    enregistrerModif('batterie', b, ch); S.ed = null; toast('Batterie modifiée'); go('fichebat'); };
+    enregistrerModif('batterie', b, ch); S.ed = null; toast(ch.photo_cles ? 'Batterie modifiée, photos gardées' : 'Batterie modifiée'); go('fichebat'); };
 }
 function pEditDrone() {
   const d = drone(S.ficheId); if (!d.nom) return go('mesdrones');
@@ -619,7 +623,7 @@ async function pEnvoi() {
       y.photo = P[0] || null; y.photos = P; out.push(y); } return out; };
     const avecCle = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x); delete y.mini; const bl = x.cle ? await media.get(x.cle) : null; y.photo = bl ? { nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) } : null; out.push(y); } return out; };
     const contenu = JSON.stringify({ format: 'emirfly-telephone', version: 2, envoi_id: id, cree: now.toISOString(), nouveaux_drones: await avecPhoto(ND), nouvelles_batteries: await avecPhoto(NB), vols: V, entretiens: ent,
-      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC), etats_batteries: EB, charges_batteries: CH, modifications: MO });
+      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC), etats_batteries: EB, charges_batteries: CH, modifications: await avecPhoto(MO.map(x => Object.assign({}, x, { photo_cles: (x.champs || {}).photo_cles || [] }))) });
     const nom = `emirfly_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
     const fichier = new File([contenu], nom, { type: 'application/json' });
     let partage = false;
