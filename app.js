@@ -80,7 +80,7 @@ function pMesVols() {
   const SE = seancesTout();
   $('#main').innerHTML = `<div class="row" style="gap:8px">${[['Total', hm((C.total_s || 0) + plus), `${(C.nb || 0) + att.length} vols`], [an, hm((memeAn ? sec(C.annee) : 0) + plusA), `${(memeAn ? C.nb_annee || 0 : 0) + att.filter(v => (v.date || '').endsWith(an)).length} vols`],
       [['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][now.getMonth()], hm((memeMois ? sec(C.mois) : 0) + plusM), `${(memeMois ? C.nb_mois || 0 : 0) + att.filter(v => (v.date || '').endsWith(mo)).length} vols`]]
-      .map(([t, v, n]) => `<div class="cd" style="flex:1;text-align:center;margin:0"><div class="m">${esc(t)}</div><b style="font-size:20px">${esc(v)}</b><div class="m">${esc(n)}</div></div>`).join('')}</div>
+      .map(([t, v, n]) => `<div class="cd" style="flex:1;text-align:center;margin:0"><div class="m">${esc(t)}</div><b style="font-size:20px">${esc(v)}</b><div class="m">${esc(n.replace(/^([01]) vols$/, '$1 vol'))}</div></div>`).join('')}</div>
     <div class="m" style="margin:6px 2px 0">Total = ton carnet du pilote (carnet papier + Hangar)${att.length ? ` + ${att.length} vol(s) ⏳ pas encore envoyé(s)` : ''}. ${L.maj ? `Mis à jour le ${esc(L.maj)}.` : 'Charge tes listes pour voir ton total.'}</div>
     <div class="lbl">Séances</div>
     ${SE.map((x, i) => { const dr = [...new Set(x.vols.map(v => v.drone))], nbParDrone = dr.map(d => `${d}${dr.length > 1 ? ' ' + x.vols.filter(v => v.drone === d).length : ''}`);
