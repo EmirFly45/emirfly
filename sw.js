@@ -1,5 +1,5 @@
 // EmirFly Hangar (iPhone) : l'app marche sans réseau (fichiers gardés dans le téléphone)
-const CACHE = 'emirfly-v14';
+const CACHE = 'emirfly-v15';
 const FICHIERS = ['./', './index.html', './app.js', './manifest.webmanifest', './icone_180.png', './icone_192.png', './icone_512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FICHIERS))); self.skipWaiting(); });
 self.addEventListener('activate', e => { e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== CACHE).map(x => caches.delete(x))))); self.clients.claim(); });

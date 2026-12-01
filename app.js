@@ -344,35 +344,57 @@ function pFicheSpot() {
     <div class="lbl">Réglages caméra gardés</div>${R.map(r => `<div class="cd"><b>${esc([r.camera || r.camera_nom, r.drone || r.drone_nom].filter(Boolean).join(' · '))}</b> <span class="m">${esc(r.date || '')}${r.style ? ' · ' + esc(r.style) : ''}${r.attente ? ' · ⏳' : ''}</span><div style="white-space:pre-wrap;margin-top:4px;font-size:14px">${esc(r.texte || '')}</div></div>`).join('') || '<div class="m">Rien encore : demande l’avis de Claude, puis colle sa réponse.</div>'}`;
   $('#cam').onclick = () => go('camera', { camT: { spot: x.nom }, retourCam: 'fichespot' });
 }
-const STYLES = ['Cinématique', 'Freestyle', 'Proxy / gaps', 'Long range', 'Suivi d’un sujet'], METEO = ['Soleil', 'Nuageux', 'Gris / brouillard', 'Contre-jour', 'Lumière faible'];
+// 2.43 : FPV ou Mavic, types de vol propres à chacun, « Autre… » = drone / caméra d'un autre (champs libres)
+const TYPES = { FPV: ['Cinématique lent', 'Freestyle', 'Proxy / gaps', 'Long range', 'Suivi d’un sujet', 'Intérieur / bando'],
+  Mavic: ['Plans ciné lents', 'Orbite / suivi (ActiveTrack)', 'Vue du dessus', 'Hyperlapse / timelapse', 'Photo / panorama', 'Vertical réseaux'] };
+const METEO = ['Soleil', 'Nuageux', 'Gris / brouillard', 'Contre-jour', 'Lumière faible'], DEST = ['Reel 9:16', 'YouTube 16:9', 'Client'], MONT = ['Je monte (Log)', 'Direct (Normal)'];
+const CONSEILS = { FPV: 'résolution et format, images/s, obturateur, filtre ND, ISO max, profil couleur, EV, balance des blancs fixe, stabilisation (ou OFF + Gyroflow), netteté et bruit, puis 1 ou 2 pièges du spot',
+  Mavic: 'mode vidéo (4K 30/60, 4K 100 ralenti, vertical), profil couleur (D-Log M, HLG ou Normal), obturateur et filtre ND, ISO, EV, balance des blancs, mode de vol (Ciné / Normal / Sport), vitesse de la nacelle, mode automatique utile (ActiveTrack, MasterShots, Hyperlapse), réglages photo (RAW, 48 MP, bracketing), puis les pièges (vent, 120 m, contre-jour)' };
+const estMavic = d => /mavic|mini\s*\d|dji\s*(mini|air|avata)/i.test(d.nom || '');
 function pCamera() {
   const L = D.listes() || { drones: [] }, dj = LS.get('dernier_choix', {});
-  const T = S.camT = Object.assign({ uid: uid(), drone_id: dj.drone_id || null, camera: '', style: 'Freestyle', meteo: 'Nuageux', spot: '', photos: [], etape: 1, texte: '' }, S.camT || {});
+  const T = S.camT = Object.assign({ uid: uid(), genre: '', drone_id: dj.drone_id || null, drone_libre: '', camera: '', cam_libre: '', cam_infos: '', style: '', meteo: 'Nuageux', dest: 'Reel 9:16', montage: 'Je monte (Log)', spot: '', photos: [], etape: 1, texte: '' }, S.camT || {});
   if (!T.photos) T.photos = [];
-  const cams = camerasTout(), d = drone(T.drone_id);
-  if (!T.camera) { const c = cams.find(c => (c.drones || []).includes(d.nom) && !/O3|O4/.test(c.nom)) || cams.find(c => (c.drones || []).includes(d.nom)); if (c) T.camera = c.nom; }
-  const SP = spotsTout();
   if (T.etape === 2) return pCameraReponse(T);
+  const mes = (L.drones || []).filter(x => !x.externe), d0 = drone(T.drone_id);
+  if (!T.genre) T.genre = d0.nom && estMavic(d0) ? 'Mavic' : 'FPV';
+  const drs = mes.filter(x => (T.genre === 'Mavic') === estMavic(x));
+  if (T.drone_id && T.drone_id !== 'autre' && !drs.some(x => x.id === T.drone_id)) T.drone_id = null;
+  if (!T.drone_id && drs.length === 1) T.drone_id = drs[0].id;
+  const d = drone(T.drone_id), cams = T.genre === 'Mavic' ? [{ nom: 'Mini 4 Pro (intégrée)', drones: [] }] : camerasTout();
+  if (!T.camera) { const c = T.genre === 'Mavic' ? cams[0] : (cams.find(c => (c.drones || []).includes(d.nom) && !/O3|O4/.test(c.nom)) || cams.find(c => (c.drones || []).includes(d.nom))); if (c) T.camera = c.nom; }
+  if (!TYPES[T.genre].includes(T.style)) T.style = TYPES[T.genre][T.genre === 'Mavic' ? 0 : 1];
+  const SP = spotsTout(), ch = (k, v, on, lib) => `<button class="chip ${on ? 'on' : ''}" data-${k}="${esc(v)}">${esc(lib || v)}</button>`;
   $('#main').innerHTML = `${champPhoto(T, 'Photo du spot (Claude règle la caméra d’après elle)')}
+    <div class="lbl">Genre de vol</div><div class="chips">${ch('ge', 'FPV', T.genre === 'FPV')}${ch('ge', 'Mavic', T.genre === 'Mavic', 'Mavic / stabilisé')}</div>
     <div class="lbl">Spot</div><div class="row"><input id="sp" placeholder="nom du spot" value="${esc(T.spot)}" list="spl"><button class="chip" id="spg" style="white-space:nowrap">📍 Ici</button></div><datalist id="spl">${SP.map(x => `<option value="${esc(x.nom)}">`).join('')}</datalist>
-    <div class="lbl">Drone</div><div class="chips">${(L.drones || []).filter(x => !x.externe).map(x => `<button class="chip ${T.drone_id === x.id ? 'on' : ''}" data-dr="${x.id}">${esc(x.nom)}</button>`).join('')}</div>
-    <div class="lbl">Caméra</div><div class="chips">${cams.map(c => `<button class="chip ${T.camera === c.nom ? 'on' : ''}" data-cm="${esc(c.nom)}">${esc(c.nom)}</button>`).join('')}</div>
-    <div class="lbl">Style</div><div class="chips">${STYLES.map(x => `<button class="chip ${T.style === x ? 'on' : ''}" data-st="${esc(x)}">${esc(x)}</button>`).join('')}</div>
-    <div class="lbl">Lumière (heure notée toute seule : ${heureFr(new Date())})</div><div class="chips">${METEO.map(x => `<button class="chip ${T.meteo === x ? 'on' : ''}" data-me="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    <div class="lbl">Drone</div><div class="chips">${drs.map(x => ch('dr', x.id, T.drone_id === x.id, x.nom)).join('')}${ch('dr', 'autre', T.drone_id === 'autre', 'Autre…')}</div>
+    ${T.drone_id === 'autre' ? `<input id="drl" placeholder="Nom du drone (ex. Nazgul de Karim)" value="${esc(T.drone_libre)}" style="margin-top:8px">` : ''}
+    <div class="lbl">Caméra</div><div class="chips">${cams.map(c => ch('cm', c.nom, T.camera === c.nom)).join('')}${ch('cm', 'autre', T.camera === 'autre', 'Autre…')}</div>
+    ${T.camera === 'autre' ? `<input id="cml" placeholder="Modèle (ex. Insta360 Go 3S, Runcam 6)" value="${esc(T.cam_libre)}" style="margin-top:8px"><input id="cmi" placeholder="Ce que tu sais : ND, profil… (facultatif)" value="${esc(T.cam_infos)}" style="margin-top:8px">` : ''}
+    <div class="lbl">Type de vol</div><div class="chips">${TYPES[T.genre].map(x => ch('st', x, T.style === x)).join('')}</div>
+    <div class="lbl">Lumière (heure notée toute seule : ${heureFr(new Date())})</div><div class="chips">${METEO.map(x => ch('me', x, T.meteo === x)).join('')}</div>
+    <div class="lbl">Destination</div><div class="chips">${DEST.map(x => ch('de', x, T.dest === x)).join('')}</div>
+    <div class="lbl">Montage</div><div class="chips">${MONT.map(x => ch('mo', x, T.montage === x)).join('')}</div>
+    <div class="cd" style="margin-top:12px"><div class="m">Claude te conseillera :</div><div style="font-size:14px">${esc(CONSEILS[T.genre])}.</div></div>
     <button class="bt" id="ask">✦ Demander à Claude</button>
-    <div class="m" style="margin-top:8px">Le bouton Partager de l’iPhone s’ouvre : touche « Claude ». La photo et le texte sont prêts. Il faut l’app Claude et du réseau.</div>`;
-  const lit = () => { T.spot = $('#sp').value.trim(); };
+    <div class="m" style="margin-top:8px">Le bouton Partager de l’iPhone s’ouvre : touche « Claude ». La photo et le texte sont prêts (le texte est aussi copié). Il faut l’app Claude et du réseau.</div>`;
+  const lit = () => { T.spot = $('#sp').value.trim(); if ($('#drl')) T.drone_libre = $('#drl').value.trim(); if ($('#cml')) T.cam_libre = $('#cml').value.trim(); if ($('#cmi')) T.cam_infos = $('#cmi').value.trim(); };
   lierPhoto(T, () => { lit(); pCamera(); }, false);
   $('#spg').onclick = () => { lit(); ouLocaliser(p => { const sp = spotProche(p.lat, p.lon); T.spot = sp ? sp.nom : `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}`; T.lat = p.lat; T.lon = p.lon; pCamera(); }); };
-  document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { lit(); T.drone_id = idDe(b.dataset.dr); T.camera = ''; pCamera(); });
+  document.querySelectorAll('[data-ge]').forEach(b => b.onclick = () => { lit(); if (T.genre !== b.dataset.ge) { T.genre = b.dataset.ge; T.drone_id = null; T.camera = ''; T.style = ''; } pCamera(); });
+  document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { lit(); T.drone_id = b.dataset.dr === 'autre' ? 'autre' : idDe(b.dataset.dr); if (T.camera !== 'autre') T.camera = ''; pCamera(); });
   document.querySelectorAll('[data-cm]').forEach(b => b.onclick = () => { lit(); T.camera = b.dataset.cm; pCamera(); });
   document.querySelectorAll('[data-st]').forEach(b => b.onclick = () => { lit(); T.style = b.dataset.st; pCamera(); });
   document.querySelectorAll('[data-me]').forEach(b => b.onclick = () => { lit(); T.meteo = b.dataset.me; pCamera(); });
+  document.querySelectorAll('[data-de]').forEach(b => b.onclick = () => { lit(); T.dest = b.dataset.de; pCamera(); });
+  document.querySelectorAll('[data-mo]').forEach(b => b.onclick = () => { lit(); T.montage = b.dataset.mo; pCamera(); });
   $('#ask').onclick = async () => { lit();
-    if (!T.camera) return toast('Choisis la caméra');
-    const c = cams.find(x => x.nom === T.camera) || {}, dn = drone(T.drone_id).nom || '';
-    const infos = [c.formats && 'formats ' + c.formats, c.profil && 'profil ' + c.profil, c.filtres && 'filtres ' + c.filtres].filter(Boolean).join(', ');
-    T.question = `Réglages caméra spot : ${dn ? 'drone ' + dn + ', ' : ''}caméra ${T.camera}${infos ? ' (' + infos + ')' : ''}, style ${T.style.toLowerCase()}, ${heureFr(new Date())}, lumière ${T.meteo.toLowerCase()}${T.spot ? ', spot ' + T.spot : ''}. Regarde la photo du spot et donne-moi les réglages à utiliser (résolution, images/s, obturateur, filtre ND, ISO, profil couleur, EV, balance des blancs, stabilisation), en court.`;
+    const camNom = T.camera === 'autre' ? T.cam_libre : T.camera, dn = T.drone_id === 'autre' ? T.drone_libre : (drone(T.drone_id).nom || '');
+    if (!camNom) return toast(T.camera === 'autre' ? 'Écris le modèle de la caméra' : 'Choisis la caméra');
+    const c = cams.find(x => x.nom === T.camera) || {}, autre = T.camera === 'autre' || T.drone_id === 'autre';
+    const infos = T.camera === 'autre' ? T.cam_infos : [c.formats && 'formats ' + c.formats, c.profil && 'profil ' + c.profil, c.filtres && 'filtres ' + c.filtres].filter(Boolean).join(', ');
+    T.question = `Réglages caméra spot (${T.genre === 'Mavic' ? 'drone stabilisé Mavic' : 'FPV'}) : ${dn ? 'drone ' + dn + ', ' : ''}caméra ${camNom}${infos ? ' (' + infos + ')' : ''}${autre ? ' — ce n’est pas mon matériel' : ''}, type de vol ${T.style.toLowerCase()}, ${heureFr(new Date())}, lumière ${T.meteo.toLowerCase()}, pour ${T.dest}, ${T.montage === 'Je monte (Log)' ? 'je monte en Log' : 'sans montage (couleur directe)'}${T.spot ? ', spot ' + T.spot : ''}. Regarde la photo du spot et donne-moi en court : ${CONSEILS[T.genre]}.`;
     T.date = dateFr(new Date()); T.heure = heureFr(new Date());
     let fichier = null; if (T.photos[0]) { const bl = await media.get(T.photos[0].cle); if (bl) fichier = new File([bl], 'spot.jpg', { type: 'image/jpeg' }); }
     try { await navigator.clipboard.writeText(T.question); } catch (e) {}
@@ -390,7 +412,7 @@ function pCameraReponse(T) {
   $('#re').onclick = () => { T.texte = $('#rp').value; T.etape = 1; pCamera(); };
   $('#fin').onclick = () => { S.camT = null; go(S.retourCam || 'accueil'); };
   $('#ok').onclick = () => { T.texte = $('#rp').value.trim(); if (!T.texte) return toast('Colle la réponse de Claude');
-    const N = D.nouv(); N.reglages.push({ uid: T.uid, camera_nom: T.camera, drone_id: T.drone_id, drone_nom: drone(T.drone_id).nom || '', spot: T.spot, date: T.date || dateFr(new Date()), style: T.style, lumiere: `${T.heure || ''} · ${T.meteo}`, texte: T.texte, photo_cles: (T.photos || []).map(x => x.cle), envoye: false });
+    const autreD = T.drone_id === 'autre', N = D.nouv(); N.reglages.push({ uid: T.uid, genre: T.genre, camera_nom: T.camera === 'autre' ? T.cam_libre : T.camera, camera_autre: T.camera === 'autre', drone_id: autreD ? null : T.drone_id, drone_nom: autreD ? T.drone_libre : (drone(T.drone_id).nom || ''), drone_autre: autreD, spot: T.spot, date: T.date || dateFr(new Date()), style: T.style, lumiere: `${T.heure || ''} · ${T.meteo}`, texte: T.texte, photo_cles: (T.photos || []).map(x => x.cle), envoye: false });
     LS.set('nouveaux', N); S.camT = null; toast('Réglages gardés'); if (S.retourCam === 'fichespot' && S.spotObj) go('fichespot'); else go(S.retourCam || 'accueil'); };
 }
 
