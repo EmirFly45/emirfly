@@ -86,8 +86,10 @@ function pVol() {
     <div class="lbl">Batterie</div><div class="chips">${bats.map(b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${avatar(b, '🔋')}${esc(batNom(b))}</button>`).join('')}
       ${autres.length ? `<button class="chip" id="autres">Autres…</button>` : ''}<button class="chip ${B.battery_id === null ? 'on' : ''}" data-ba="">aucune</button><button class="chip" id="nba" style="border-style:dashed;color:var(--or)">+ Batterie</button></div>
     <div id="autresL" class="chips" style="display:none;margin-top:8px">${autres.map(b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${avatar(b, '🔋')}${esc(batNom(b))}</button>`).join('')}</div>
-    <div class="lbl">Temps de vol (lu sur la radio ou l’OSD)</div><div class="cd"><input id="mn" inputmode="decimal" placeholder="ex. 3:31 ou 3.31" value="${B.duree_s ? `${Math.floor(B.duree_s / 60)}:${pad(B.duree_s % 60)}` : ''}" style="font:600 28px/1.2 -apple-system,monospace;text-align:center">
-      <div class="m" style="margin-top:6px">Minutes:secondes comme sur ta radio ou ton OSD (3:31, 3.31 ou 3 31). Un seul nombre = des minutes (4 = 4 min).</div></div>
+    <div class="lbl">Temps de vol (lu sur la radio ou l’OSD)</div><div class="cd"><div class="row" style="justify-content:center;gap:10px">
+      <select id="mn" class="roue">${Array.from({ length: 60 }, (_, i) => `<option value="${i}" ${Math.floor((B.duree_s || 0) / 60) === i ? 'selected' : ''}>${i}</option>`).join('')}</select><b style="font-size:18px">min</b>
+      <select id="sc" class="roue">${Array.from({ length: 60 }, (_, i) => `<option value="${i}" ${(B.duree_s || 0) % 60 === i ? 'selected' : ''}>${pad(i)}</option>`).join('')}</select><b style="font-size:18px">s</b></div>
+      <div class="m" style="margin-top:6px;text-align:center">Touche un chiffre : la roulette de l’iPhone s’ouvre. Exemple : 03:31 → 3 min 31 s</div></div>
     <div class="lbl">Décollage (position du téléphone)</div><div class="cd"><div id="pos">${posTexte(B)}</div><button class="chip" id="gps" style="margin-top:8px">📍 Prendre la position</button>
       <input id="lieu" placeholder="Nom du lieu (facultatif)" value="${esc(B.lieu)}" style="margin-top:8px"></div>
     <div class="lbl">Date et heure</div><div class="row"><input id="dt" value="${esc(B.date)}"><input id="hr" value="${esc(B.heure)}"></div>
@@ -98,7 +100,7 @@ function pVol() {
     <div class="lbl">Note</div><textarea id="no" placeholder="facultatif">${esc(B.note)}</textarea>
     <button class="bt" id="ok">Enregistrer le vol</button><button class="bt s" id="crv">🔧 J’ai crashé pendant ce vol…</button><button class="bt s" id="an">Annuler ce vol</button>`;
   const lit = () => { B.lieu = $('#lieu').value.trim(); B.date = $('#dt').value.trim(); const h = $('#hr').value.trim(); if (h !== B.heure) B.heure_tapee = true; B.heure = h;
-    B.pilote = $('#pi').value.trim(); B.ressenti_texte = $('#rt').value.trim(); B.note = $('#no').value.trim(); B.duree_s = lireTemps($('#mn').value); sauveBrouillon(); };
+    B.pilote = $('#pi').value.trim(); B.ressenti_texte = $('#rt').value.trim(); B.note = $('#no').value.trim(); B.duree_s = Math.max(0, (parseInt($('#mn').value, 10) || 0) * 60 + Math.min(59, parseInt($('#sc').value, 10) || 0)); sauveBrouillon(); };
   document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { lit(); B.drone_id = idDe(b.dataset.dr); B.battery_id = null; sauveBrouillon(); pVol(); });
   document.querySelectorAll('[data-ba]').forEach(b => b.onclick = () => { lit(); B.battery_id = b.dataset.ba ? idDe(b.dataset.ba) : null; sauveBrouillon(); pVol(); });
   $('#ndr').onclick = () => { lit(); go('ndrone', { retourVers: 'vol' }); };
@@ -110,7 +112,7 @@ function pVol() {
   if (B.lat == null && !S.gpsDemande) { S.gpsDemande = 1; prendrePosition(B); }
   $('#ok').onclick = () => { lit();
     if (!B.drone_id) return toast('Choisis le drone');
-    if (!B.duree_s) return toast('Indique le temps de vol (ex. 3:31)');
+    if (!B.duree_s) return toast('Indique le temps de vol (minutes et secondes)');
     if (!B.heure_tapee) { const dep = new Date(Date.now() - B.duree_s * 1000 - 60000); B.heure = heureFr(dep); B.date = dateFr(dep); }   // heure de décollage ≈ maintenant − temps de vol (pour retrouver le log blackbox du même vol)
     const d = drone(B.drone_id), b = ((D.listes() || {}).batteries || []).find(x => x.id === B.battery_id);
     const V = D.vols(); V.push(Object.assign({}, B, { drone_nom: d.nom || '', batterie: b ? batNom(b) : '', cree: new Date().toISOString(), envoye: false })); LS.set('vols', V);
