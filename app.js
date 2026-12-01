@@ -27,12 +27,12 @@ const enAttente = () => [...D.vols().filter(v => !v.envoye), ...D.entr().filter(
 const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || {};
 let S = { page: 'accueil' };
 function go(p, extra) { Object.assign(S, extra || {}, { page: p }); rendu(); window.scrollTo(0, 0); }
-$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : 'accueil'); };
+$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : 'accueil'); };
 
 function rendu() {
   $('#retour').style.display = S.page === 'accueil' ? 'none' : '';
-  $('#titre').textContent = { accueil: 'EmirFly Hangar', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie' }[S.page] || 'EmirFly Hangar';
-  ({ accueil: pAccueil, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie })[S.page]();
+  $('#titre').textContent = { accueil: 'EmirFly Hangar', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Mes vols', seance: 'Séance du ' + (S.seance || '') }[S.page] || 'EmirFly Hangar';
+  ({ accueil: pAccueil, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance })[S.page]();
 }
 
 // ---------- accueil
@@ -46,12 +46,54 @@ function pAccueil() {
       : `<div class="cd"><b>Première fois ?</b><div class="m">Charge la liste de tes drones et batteries : le Hangar la dépose dans OneDrive (dossier « EmirFly Hangar », fichier « listes_telephone.json »).</div><button class="bt s" id="lst0">Charger mes listes</button></div>`}
     <button class="bt" id="nv">+ Nouveau vol</button>
     <button class="bt s" id="cr">🔧 J’ai crashé…</button>
+    <button class="bt s" id="mv">⏱ Mes vols et mes séances</button>
     ${VJ.length ? `<div class="lbl">Aujourd’hui</div>${VJ.map(v => `<div class="cd vol"><div><b>${esc(drone(v.drone_id).nom || v.drone_nom)}</b> · ${esc(v.heure)} · ${minS(v.duree_s)}<div class="m">${v.batterie ? esc(v.batterie) : 'sans batterie'}${v.lieu ? ' · ' + esc(v.lieu) : ''}</div></div>${v.envoye ? '<span class="pill p-ok">envoyé</span>' : '<span class="pill p-w">⏳</span>'}</div>`).join('')}` : ''}
     <button class="bt s" id="lst">Mettre à jour mes listes</button>`;
   if ($('#env')) $('#env').onclick = () => go('envoi');
   $('#nv').onclick = () => go('vol', { brouillon: null });
   $('#cr').onclick = () => go('crash', { crash: null });
+  $('#mv').onclick = () => go('mesvols');
   ($('#lst') || {}).onclick = () => go('listes'); if ($('#lst0')) $('#lst0').onclick = () => go('listes');
+}
+
+// ---------- mes vols : temps de vol + séances (résumé du Hangar + vols du téléphone pas encore envoyés)
+const hm = sec => { sec = Math.round(sec || 0); return `${Math.floor(sec / 3600)}:${pad(Math.floor(sec % 3600 / 60))}`; };
+const JOURS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
+const jourDe = d => { const [j, m, a] = d.split('/').map(Number); return JOURS[new Date(a, m - 1, j).getDay()] || ''; };
+const cleD = d => { const [j, m, a] = (d || '01/01/1900').split('/'); return a + m + j; };
+function seancesTout() {   // séances du Hangar + vols encodés ici et pas encore envoyés (⏳)
+  const L = D.listesHangar() || {}, S0 = JSON.parse(JSON.stringify(L.seances || [])), par = Object.fromEntries(S0.map(x => [x.date, x]));
+  for (const v of D.vols().filter(v => !v.envoye && !(v.pilote || '').trim())) {
+    const x = par[v.date] || (par[v.date] = { date: v.date, duree_s: 0, nb: 0, lieu: v.lieu || '', vols: [] });
+    if (!S0.includes(x)) S0.push(x);
+    x.vols.push({ drone: drone(v.drone_id).nom || v.drone_nom || '?', nom: '⏳ téléphone', heure: v.heure, duree_s: v.duree_s, batterie: v.batterie || '', lieu: v.lieu || '', attente: true, nb: 1 });
+    x.duree_s += v.duree_s || 0; x.nb += 1; if (!x.lieu && v.lieu) x.lieu = v.lieu;
+  }
+  return S0.sort((a, b) => cleD(b.date).localeCompare(cleD(a.date)));
+}
+function pMesVols() {
+  const L = D.listesHangar() || {}, C = L.carnet || {}, att = D.vols().filter(v => !v.envoye && !(v.pilote || '').trim());
+  const plus = att.reduce((t, v) => t + (v.duree_s || 0), 0), now = new Date(), an = String(now.getFullYear()), mo = `${pad(now.getMonth() + 1)}/${an}`;
+  const plusA = att.filter(v => (v.date || '').endsWith(an)).reduce((t, v) => t + v.duree_s, 0), plusM = att.filter(v => (v.date || '').endsWith(mo)).reduce((t, v) => t + v.duree_s, 0);
+  const sec = t => { const [h, m] = String(t || '0:00').split(':').map(Number); return (h || 0) * 3600 + (m || 0) * 60; };
+  const memeMois = C.mois_nom === mo, memeAn = C.annee_nom === an;
+  const SE = seancesTout();
+  $('#main').innerHTML = `<div class="row" style="gap:8px">${[['Total', hm((C.total_s || 0) + plus), `${(C.nb || 0) + att.length} vols`], [an, hm((memeAn ? sec(C.annee) : 0) + plusA), `${(memeAn ? C.nb_annee || 0 : 0) + att.filter(v => (v.date || '').endsWith(an)).length} vols`],
+      [['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][now.getMonth()], hm((memeMois ? sec(C.mois) : 0) + plusM), `${(memeMois ? C.nb_mois || 0 : 0) + att.filter(v => (v.date || '').endsWith(mo)).length} vols`]]
+      .map(([t, v, n]) => `<div class="cd" style="flex:1;text-align:center;margin:0"><div class="m">${esc(t)}</div><b style="font-size:20px">${esc(v)}</b><div class="m">${esc(n)}</div></div>`).join('')}</div>
+    <div class="m" style="margin:6px 2px 0">Total = ton carnet du pilote (carnet papier + Hangar)${att.length ? ` + ${att.length} vol(s) ⏳ pas encore envoyé(s)` : ''}. ${L.maj ? `Mis à jour le ${esc(L.maj)}.` : 'Charge tes listes pour voir ton total.'}</div>
+    <div class="lbl">Séances</div>
+    ${SE.map((x, i) => { const dr = [...new Set(x.vols.map(v => v.drone))], nbParDrone = dr.map(d => `${d}${dr.length > 1 ? ' ' + x.vols.filter(v => v.drone === d).length : ''}`);
+      return `<div class="cd" data-se="${i}" style="cursor:pointer"><div class="vol"><b>${esc(jourDe(x.date))} ${esc(x.date.slice(0, 5))}${x.date.slice(6) !== an ? '/' + esc(x.date.slice(8)) : ''}</b><b>${esc(minS(x.duree_s))}</b></div>
+        <div class="m">${esc(nbParDrone.join(' · '))} · ${x.nb} vol${x.nb > 1 ? 's' : ''}${x.lieu ? ' · ' + esc(x.lieu) : ''}${x.vols.some(v => v.attente) ? ' · ⏳' : ''}</div></div>`; }).join('') || '<div class="m">Pas encore de séance. Charge tes listes depuis OneDrive (accueil → Mettre à jour mes listes).</div>'}`;
+  document.querySelectorAll('[data-se]').forEach(c => c.onclick = () => { S.seanceObj = SE[+c.dataset.se]; go('seance', { seance: SE[+c.dataset.se].date }); });
+}
+function pSeance() {
+  const x = S.seanceObj; if (!x) return go('mesvols');
+  const dr = [...new Set(x.vols.map(v => v.drone))], packs = new Set(x.vols.map(v => v.batterie).filter(Boolean));
+  $('#main').innerHTML = `<div class="cd"><div class="vol"><b>Total</b><b>${esc(minS(x.duree_s))}</b></div><div class="m">${x.nb} vol${x.nb > 1 ? 's' : ''} · ${dr.length} drone${dr.length > 1 ? 's' : ''}${packs.size ? ` · ${packs.size} pack${packs.size > 1 ? 's' : ''}` : ''}${x.lieu ? ' · ' + esc(x.lieu) : ''}</div></div>
+    ${dr.map(d => { const V = x.vols.filter(v => v.drone === d); return `<div class="lbl">${esc(d)} · ${V.length} vol${V.length > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}</div>
+      ${V.map(v => `<div class="cd"><div class="vol"><span>${esc(v.heure)} · ${esc(v.nom)}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? ' · pas encore envoyé ⏳' : ''}</div></div>`).join('')}`; }).join('')}`;
 }
 
 // ---------- listes (drones, batteries, spots) venues du Hangar
