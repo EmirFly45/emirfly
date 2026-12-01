@@ -20,12 +20,13 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [] });
+const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
   listes: () => { const L = LS.get('listes', null), N = LS.get('nouveaux', { drones: [], batteries: [] }); if (!L && !N.drones.length && !N.batteries.length) return null;
     const B = L || { drones: [], batteries: [], spots: [], liste_crash: [] };
-    return Object.assign({}, B, { drones: [...(B.drones || []), ...N.drones.filter(d => !d.envoye)], batteries: [...(B.batteries || []), ...N.batteries.filter(b => !b.envoye)] }); } };
-const enAttente = () => { const N = D.nouv(); return [...D.vols().filter(v => !v.envoye), ...D.entr().filter(e => !e.envoye), ...['drones', 'batteries', 'spots', 'photos_drones', 'reglages', 'etats', 'charges'].flatMap(k => N[k].filter(x => !x.envoye))]; };
+    const M = (N.modifs || []).filter(x => !x.envoye || x.date_iso > majListes()), app = (L_, g) => L_.map(x => { const m = M.filter(y => y.genre === g && y.id === x.id); return m.length ? Object.assign({}, x, ...m.map(y => y.champs), { modifie: m.some(y => !y.envoye) }) : x; });
+    return Object.assign({}, B, { drones: app([...(B.drones || []), ...N.drones.filter(d => !d.envoye)], 'drone'), batteries: app([...(B.batteries || []), ...N.batteries.filter(b => !b.envoye)], 'batterie') }); } };
+const enAttente = () => { const N = D.nouv(); return [...D.vols().filter(v => !v.envoye), ...D.entr().filter(e => !e.envoye), ...['drones', 'batteries', 'spots', 'photos_drones', 'reglages', 'etats', 'charges', 'modifs'].flatMap(k => N[k].filter(x => !x.envoye))]; };
 // version 17 : état d'un pack = celui du Hangar, sauf si tu l'as déclassé sur le téléphone depuis
 const ETAT_TEL = { 'À surveiller': 'Suspect', 'Hors vol': 'Hors vol', 'Réformée': 'Réformée', 'En service': 'OK' };
 const majListes = () => { const m = /(\d+)\/(\d+)\/(\d+) (\d+):(\d+)/.exec((D.listesHangar() || {}).maj || ''); return m ? new Date(+m[3], m[2] - 1, +m[1], +m[4], +m[5]).toISOString() : ''; };
@@ -50,13 +51,13 @@ const camerasTout = () => ((D.listes() || {}).cameras) || [{ id: 'c1', nom: 'DJI
 const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || {};
 let S = { page: 'accueil' };
 function go(p, extra) { Object.assign(S, extra || {}, { page: p }); rendu(); window.scrollTo(0, 0); }
-$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' ? 'fichebat' : 'accueil'); };
+$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : 'accueil'); };
 
 function rendu() {
   $('#retour').style.display = S.page === 'accueil' ? 'none' : '';
-  $('#titre').textContent = { accueil: 'EmirFly Hangar', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Mes vols', seance: 'Séance du ' + (S.seance || ''), mesdrones: 'Mes drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Mes batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne' }[S.page] || 'EmirFly Hangar';
+  $('#titre').textContent = { accueil: 'EmirFly Hangar', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Mes vols', seance: 'Séance du ' + (S.seance || ''), mesdrones: 'Mes drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Mes batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone' }[S.page] || 'EmirFly Hangar';
   ({ accueil: pAccueil, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance,
-     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pSpots, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser })[S.page]();
+     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pSpots, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser, editbat: pEditBat, editdrone: pEditDrone })[S.page]();
 }
 
 // ---------- accueil
@@ -153,14 +154,23 @@ function brouillon() {
 function sauveBrouillon() { LS.set('brouillon', S.brouillon); }
 function pVol() {
   const B = brouillon(), L = D.listes() || { drones: [], batteries: [], spots: [] };
-  const okVol = (L.batteries || []).filter(b => etatBat(b).groupe !== 'reforme');
-  const bats = okVol.filter(b => !B.drone_id || !(b.drones || []).length || (b.drones || []).includes(B.drone_id));
-  const autres = okVol.filter(b => !bats.includes(b));
+  // version 21 : packs liés au drone en premier, puis même nombre de cellules, puis le reste (replié) ; recherche par n°
+  const okVol = (L.batteries || []).filter(b => etatBat(b).groupe !== 'reforme').sort((a, c) => String(a.numero).localeCompare(String(c.numero), 'fr', { numeric: true }));
+  const dV = drone(B.drone_id), sDr = ((String(dV.cellules || '').match(/(\d+)\s*S/i) || [])[1] || ''), sB = b => ((String(b.cellules || '').match(/(\d+)\s*S/i) || [])[1] || '');
+  const lies = B.drone_id ? okVol.filter(b => (b.drones || []).includes(B.drone_id)) : [];
+  const memeS = B.drone_id && sDr ? okVol.filter(b => !lies.includes(b) && sB(b) === sDr) : [];
+  const autres = B.drone_id ? okVol.filter(b => !lies.includes(b) && !memeS.includes(b)) : okVol;
+  const q = (S.batCherche || '').trim(), trouves = q ? okVol.filter(b => String(b.numero) === q || String(b.numero).includes(q) || batNom(b).toLowerCase().includes(q.toLowerCase())) : [];
+  const puce = b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${pointCharge(b, 10)} ${esc(batNom(b))}${etatBat(b).groupe === 'surveiller' ? ' ⚠' : ''}</button>`;
   $('#main').innerHTML = `
     <div class="lbl">Drone</div><div class="chips">${(L.drones || []).map(d => `<button class="chip ${B.drone_id === d.id ? 'on' : ''}" data-dr="${d.id}">${avatar(d, '🚁')}${esc(d.nom)}${d.externe ? ' 👤' : ''}${d.nouveau ? ' ✚' : ''}</button>`).join('')}<button class="chip" id="ndr" style="border-style:dashed;color:var(--or)">+ Autre drone</button></div>
-    <div class="lbl">Batterie</div><div class="chips">${bats.map(b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${avatar(b, '🔋')}${esc(batNom(b))}${etatBat(b).groupe === 'surveiller' ? ' ⚠' : ''}</button>`).join('')}
-      ${autres.length ? `<button class="chip" id="autres">Autres…</button>` : ''}<button class="chip ${B.battery_id === null ? 'on' : ''}" data-ba="">aucune</button><button class="chip" id="nba" style="border-style:dashed;color:var(--or)">+ Batterie</button></div>
-    <div id="autresL" class="chips" style="display:none;margin-top:8px">${autres.map(b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${avatar(b, '🔋')}${esc(batNom(b))}</button>`).join('')}</div>
+    <div class="lbl">Batterie${B.drone_id && dV.nom ? ` · packs du ${esc(dV.nom)}` : ''}</div>
+    ${B.drone_id ? (lies.length ? `<div class="chips">${lies.map(puce).join('')}</div>` : `<div class="m">Aucun pack lié au ${esc(dV.nom || 'drone')} pour l’instant : cherche son n° ci-dessous ou ajoute-le.</div>`) : ''}
+    ${memeS.length ? `<div class="m" style="margin:8px 0 4px">Autres packs ${sDr}S</div><div class="chips">${memeS.map(puce).join('')}</div>` : ''}
+    <div class="row" style="margin-top:8px"><input id="bq" inputmode="numeric" placeholder="Chercher un n° (ex. 43)" value="${esc(q)}"><button class="chip" id="bqok">Chercher</button></div>
+    ${q ? (trouves.length ? `<div class="chips" style="margin-top:6px">${trouves.map(puce).join('')}</div>` : `<div class="m" style="margin-top:6px">Aucun pack n° ${esc(q)}.</div><button class="chip" id="bqadd" style="margin-top:6px;border-style:dashed;color:var(--or)">+ Ajouter le n° ${esc(q)}${dV.nom ? ' au ' + esc(dV.nom) : ''}</button>`) : ''}
+    ${autres.length ? `<details style="margin-top:8px" ${B.drone_id ? '' : 'open'}><summary class="m" style="cursor:pointer">${B.drone_id ? 'Tous mes autres packs' : 'Mes packs'} (${autres.length})</summary><div class="chips" style="margin-top:6px">${autres.map(puce).join('')}</div></details>` : ''}
+    <div class="chips" style="margin-top:8px"><button class="chip ${B.battery_id === null ? 'on' : ''}" data-ba="">aucune</button><button class="chip" id="nba" style="border-style:dashed;color:var(--or)">+ Batterie</button></div>
     <div class="lbl">Temps de vol (lu sur la radio ou l’OSD)</div><div class="cd"><div class="row" style="justify-content:center;gap:10px">
       <select id="mn" class="roue">${Array.from({ length: 60 }, (_, i) => `<option value="${i}" ${Math.floor((B.duree_s || 0) / 60) === i ? 'selected' : ''}>${i}</option>`).join('')}</select><b style="font-size:18px">min</b>
       <select id="sc" class="roue">${Array.from({ length: 60 }, (_, i) => `<option value="${i}" ${(B.duree_s || 0) % 60 === i ? 'selected' : ''}>${pad(i)}</option>`).join('')}</select><b style="font-size:18px">s</b></div>
@@ -177,12 +187,19 @@ function pVol() {
   const lit = () => { B.lieu = $('#lieu').value.trim(); B.date = $('#dt').value.trim(); const h = $('#hr').value.trim(); if (h !== B.heure) B.heure_tapee = true; B.heure = h;
     B.pilote = $('#pi').value.trim(); B.ressenti_texte = $('#rt').value.trim(); B.note = $('#no').value.trim(); B.duree_s = Math.max(0, (parseInt($('#mn').value, 10) || 0) * 60 + Math.min(59, parseInt($('#sc').value, 10) || 0)); sauveBrouillon(); };
   document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { lit(); B.drone_id = idDe(b.dataset.dr); B.battery_id = null; sauveBrouillon(); pVol(); });
-  document.querySelectorAll('[data-ba]').forEach(b => b.onclick = () => { lit(); B.battery_id = b.dataset.ba ? idDe(b.dataset.ba) : null; sauveBrouillon(); pVol(); });
+  document.querySelectorAll('[data-ba]').forEach(b => b.onclick = () => { lit(); B.battery_id = b.dataset.ba ? idDe(b.dataset.ba) : null; sauveBrouillon();
+    const x = B.battery_id ? bat(B.battery_id) : null;   // pack pas encore lié à ce drone : proposer de le lier
+    if (x && x.id && B.drone_id && dV.nom && !(x.drones || []).includes(B.drone_id) && confirm(`${batNom(x)} n’est pas lié au ${dV.nom}. Le lier aussi ? (OK = oui, Annuler = juste ce vol)`))
+      enregistrerModif('batterie', x, { drones: [...(x.drones || []), B.drone_id], drones_noms: [...(x.drones_noms || []), dV.nom] });
+    S.batCherche = ''; pVol(); });
+  const cherche = () => { lit(); S.batCherche = $('#bq').value.trim(); pVol(); };
+  $('#bqok').onclick = cherche; $('#bq').onkeydown = e => { if (e.key === 'Enter') cherche(); };
+  if ($('#bqadd')) $('#bqadd').onclick = () => { lit(); S.nb = { numero: q, capacite: '', cellules: sDr ? sDr + 'S' : '6S', a_moi: true, proprietaire: '', drones: B.drone_id ? [B.drone_id] : [] }; S.batCherche = ''; go('nbat', { retourVers: 'vol' }); };
   $('#ndr').onclick = () => { lit(); go('ndrone', { retourVers: 'vol' }); };
   $('#nba').onclick = () => { lit(); go('nbat', { retourVers: 'vol' }); };
   document.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => { lit(); B.type = b.dataset.ty; sauveBrouillon(); pVol(); });
   document.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { lit(); B.ressenti = B.ressenti.includes(b.dataset.rs) ? B.ressenti.filter(x => x !== b.dataset.rs) : [...B.ressenti, b.dataset.rs]; sauveBrouillon(); pVol(); });
-  if ($('#autres')) $('#autres').onclick = () => { $('#autresL').style.display = 'flex'; };
+
   $('#gps').onclick = () => { lit(); prendrePosition(B); };
   if (B.lat == null && !S.gpsDemande) { S.gpsDemande = 1; prendrePosition(B); }
   $('#ok').onclick = () => { lit();
@@ -318,7 +335,7 @@ function pFicheDrone() {
   const N = D.nouv(), att = N.photos_drones.filter(x => x.drone_id === d.id && !x.envoye).slice(-1)[0];
   const ph = att ? att.mini : d.photo, cams = camerasTout().filter(c => (c.drones || []).includes(d.nom));
   const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
-  $('#main').innerHTML = `<div class="cd" style="text-align:center">${ph ? `<img src="${ph}" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px">` : '<div class="m" style="padding:40px 0">Pas encore de photo</div>'}
+  $('#main').innerHTML = `<button class="bt s" id="edit" style="margin:0 0 10px">✎ Modifier ce drone${d.modifie ? ' ⏳' : ''}</button><div class="cd" style="text-align:center">${ph ? `<img src="${ph}" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px">` : '<div class="m" style="padding:40px 0">Pas encore de photo</div>'}
       ${att ? '<div class="m" style="margin-top:6px">Nouvelle photo ⏳ : partira au prochain envoi au Hangar.</div>' : ''}
       <label class="bt s" style="text-align:center">📷 ${ph ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="pho" accept="image/*" style="display:none"></label></div>
     <div class="cd">${champ('Catégorie', d.categorie)}${d.externe ? champ(d.client ? 'Client' : 'Propriétaire', d.proprietaire) + champ('Rencontré', d.rencontre) : ''}${champ('Contrôleur de vol', [d.fc, d.betaflight ? 'Betaflight ' + d.betaflight : ''].filter(Boolean).join(' · '))}
@@ -332,6 +349,7 @@ function pFicheDrone() {
     if (String(d.id).startsWith('n_')) { const nd = N2.drones.find(x => x.id === d.id); if (nd) { nd.photo = r.mini; nd.photo_cles = [k]; N2.photos_drones.pop(); } }
     LS.set('nouveaux', N2); toast('Photo enregistrée'); pFicheDrone(); };
   if ($('#cam')) $('#cam').onclick = () => go('camera', { camT: { drone_id: d.id }, retourCam: 'fiche' });
+  $('#edit').onclick = () => go('editdrone', { ed: null });
 }
 function pSpots() {
   const SP = spotsTout();
@@ -468,7 +486,7 @@ function pFicheBat() {
   const e = etatBat(b), f2 = n => n == null ? '' : Number(n).toFixed(2).replace('.', ',');
   const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
   const hist = D.nouv().etats.filter(x => x.battery_id === b.id);
-  $('#main').innerHTML = `${b.photo ? `<img src="${b.photo}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px">` : ''}
+  $('#main').innerHTML = `<button class="bt s" id="edit" style="margin:0 0 10px">✎ Modifier cette batterie${b.modifie ? ' ⏳' : ''}</button>${b.photo ? `<img src="${b.photo}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px">` : ''}
     <div class="cd"><b style="font-size:17px">${esc(batNom(b))}</b><div style="margin-top:6px"><span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>${e.local ? ' <span class="m">⏳ changé sur le téléphone, pas encore envoyé</span>' : ''}</div></div>
     ${(() => { const c = chargeBat(b), H = [...D.nouv().charges.filter(x => x.battery_id === b.id && (!x.envoye || x.date_iso > majListes())).map(x => Object.assign({ ici: !x.envoye }, x)), ...(b.charges || [])].sort((a, d) => (Date.parse(d.date_iso) || 0) - (Date.parse(a.date_iso) || 0)).slice(0, 6);
       return `<div class="cd"><div class="m">Statut de charge</div><div class="row" style="gap:6px;margin-top:6px">${Object.entries(CHG).map(([k, [t, col, bg, tx]]) => `<button class="chip" data-ch="${k}" style="flex:1;padding:12px 4px;background:${bg};color:${tx};font-weight:600;border:${c.statut === k ? '2px solid ' + col : '1px solid #DDE1E7'}">● ${t}</button>`).join('')}</div>
@@ -483,6 +501,7 @@ function pFicheBat() {
     ${e.groupe === 'service' ? '<button class="bt" id="decl" style="background:#C92A2A">⚠ Elle n’est plus bonne…</button>' : '<button class="bt s" id="decl">⚠ Changer l’état…</button><button class="bt ok" id="remet">✓ Remettre en service</button>'}
     <div class="m" style="margin-top:8px">Les détails se modifient dans le Hangar (page Batterie).</div>`;
   $('#decl').onclick = () => go('declasser', { decl: null });
+  $('#edit').onclick = () => go('editbat', { ed: null });
   document.querySelectorAll('[data-ch]').forEach(x => x.onclick = () => { const av = chargeBat(b); changerCharge(b, x.dataset.ch); const ap = chargeBat(b); toast(ap.cycles > av.cycles ? `Chargée : cycle ${ap.cycles}` : CHG[x.dataset.ch][0]); pFicheBat(); });
   if ($('#remet')) $('#remet').onclick = () => { const N = D.nouv(); N.etats.push({ uid: uid(), battery_id: b.id, etat: 'En service', raisons: [], note: '', date: dateFr(new Date()), date_iso: new Date().toISOString(), envoye: false }); LS.set('nouveaux', N); toast('Remise en service'); pFicheBat(); };
 }
@@ -502,6 +521,53 @@ function pDeclasser() {
   document.querySelectorAll('[data-ra]').forEach(x => x.onclick = () => { lit(); const r = x.dataset.ra; T.raisons = T.raisons.includes(r) ? T.raisons.filter(y => y !== r) : [...T.raisons, r]; if (r === 'Gonflée' && T.raisons.includes(r)) T.etat = 'Réformée'; pDeclasser(); });
   $('#ok').onclick = () => { lit(); const N = D.nouv(); N.etats.push({ uid: uid(), battery_id: b.id, etat: T.etat, raisons: T.raisons, note: T.note, date: dateFr(new Date()), date_iso: new Date().toISOString(), envoye: false });
     LS.set('nouveaux', N); S.decl = null; toast(`${batNom(b)} : ${T.etat}`); go('fichebat'); };
+}
+
+// ---------- version 20 : ✎ Modifier une batterie ou un drone (envoyé au Hangar au prochain envoi)
+function enregistrerModif(genre, x, champs) {
+  const N = D.nouv(), nouveau = String(x.id).startsWith('n_');
+  if (nouveau) { const L = genre === 'batterie' ? N.batteries : N.drones, y = L.find(z => z.id === x.id); if (y) Object.assign(y, champs); }   // pas encore au Hangar : on corrige directement
+  else N.modifs.push({ uid: uid(), genre, id: x.id, champs, date_iso: new Date().toISOString(), envoye: false });
+  LS.set('nouveaux', N);
+}
+function formChamps(T, champs) {
+  return champs.map(([k, t, ph, mode]) => `<div class="lbl">${t}</div><input data-k="${k}" ${mode ? `inputmode="${mode}"` : ''} placeholder="${esc(ph || '')}" value="${esc(T[k] ?? '')}">`).join('');
+}
+function pEditBat() {
+  const b = bat(S.batId); if (!b.id) return go('mesbats');
+  const L = D.listes() || { drones: [] }, T = S.ed = S.ed || { marque: b.marque || '', modele: b.modele || '', capacite: b.capacite || '', cellules: b.cellules || '', decharge_c: b.decharge_c || '', prise: b.prise || '',
+    numero: b.numero || '', date_achat: b.date_achat || '', cycles_avant: '', notes: b.notes || '', drones: (b.drones || []).slice() };
+  $('#main').innerHTML = `<div class="cd"><b>${esc(batNom(b))}</b></div>
+    ${formChamps(T, [['marque', 'Marque', 'ex. Tattu'], ['modele', 'Modèle', 'ex. R-Line V5.0'], ['capacite', 'Capacité (mAh)', 'ex. 1200', 'numeric']])}
+    <div class="lbl">Cellules</div><div class="chips">${['1S', '2S', '3S', '4S', '6S'].map(c => `<button class="chip ${T.cellules === c ? 'on' : ''}" data-ce="${c}">${c}</button>`).join('')}</div>
+    ${formChamps(T, [['decharge_c', 'Décharge', 'ex. 150C'], ['prise', 'Prise', 'ex. XT60'], ['numero', 'Numéro écrit sur le pack', 'ex. 53'], ['date_achat', 'Date d’achat', 'ex. 12/2023'], ['cycles_avant', 'Cycles d’avant l’app (si tu les connais)', 'ex. 30', 'numeric']])}
+    <div class="lbl">Drones avec lesquels tu la fais voler</div><div class="chips">${(L.drones || []).filter(d => !d.externe).map(d => `<button class="chip ${T.drones.includes(d.id) ? 'on' : ''}" data-bd="${d.id}">${esc(d.nom)}</button>`).join('')}</div>
+    <div class="lbl">Notes</div><textarea id="nt">${esc(T.notes)}</textarea>
+    <button class="bt" id="ok">Enregistrer</button><div class="m" style="margin-top:8px">Effet tout de suite sur le téléphone ; envoyé au Hangar au prochain envoi (⏳).</div>`;
+  const lit = () => { document.querySelectorAll('[data-k]').forEach(i => T[i.dataset.k] = i.value.trim()); T.notes = $('#nt').value.trim(); };
+  document.querySelectorAll('[data-ce]').forEach(x => x.onclick = () => { lit(); T.cellules = x.dataset.ce; pEditBat(); });
+  document.querySelectorAll('[data-bd]').forEach(x => x.onclick = () => { lit(); const id = idDe(x.dataset.bd); T.drones = T.drones.includes(id) ? T.drones.filter(y => y !== id) : [...T.drones, id]; pEditBat(); });
+  $('#ok').onclick = () => { lit(); if (T.capacite && !/^\d{2,5}$/.test(T.capacite.replace(/\s|mah/gi, ''))) return toast('Capacité : un nombre en mAh, ex. 1200');
+    const ch = {}; ['marque', 'modele', 'capacite', 'cellules', 'decharge_c', 'prise', 'numero', 'date_achat', 'notes'].forEach(k => { const v = k === 'capacite' ? T.capacite.replace(/\s|mah/gi, '') : T[k]; if ((b[k] || '') !== v) ch[k] = v; });
+    if (T.cycles_avant !== '') { ch.cycles_avant = T.cycles_avant.replace(/\D/g, ''); ch.cycles = (+b.cycles || 0) - (+b.cycles_avant_hangar || 0) + (+ch.cycles_avant || 0); }
+    if (JSON.stringify((b.drones || []).slice().sort()) !== JSON.stringify(T.drones.slice().sort())) { ch.drones = T.drones; ch.drones_noms = T.drones.map(i => (drone(i) || {}).nom || ''); }
+    if (!Object.keys(ch).length) return go('fichebat');
+    enregistrerModif('batterie', b, ch); S.ed = null; toast('Batterie modifiée'); go('fichebat'); };
+}
+function pEditDrone() {
+  const d = drone(S.ficheId); if (!d.nom) return go('mesdrones');
+  const C = ['nom', 'categorie', 'fc', 'betaflight', 'cellules', 'moteurs', 'helices', 'video', 'radio', 'notes'];
+  const T = S.ed = S.ed || Object.fromEntries(C.map(k => [k, d[k] || (k === 'notes' ? d.note || '' : '')]));
+  $('#main').innerHTML = `${formChamps(T, [['nom', 'Nom'], ['categorie', 'Catégorie', 'ex. 5" freestyle'], ['fc', 'Contrôleur de vol', 'ex. GEPRC F722 BT HD'], ['betaflight', 'Version de Betaflight', 'ex. 4.3.1'],
+      ['cellules', 'Batterie (S)', 'ex. 6S'], ['moteurs', 'Moteurs', 'ex. 2207 1950KV'], ['helices', 'Hélices', 'ex. 5.1"'], ['video', 'Vidéo', 'ex. DJI O3 + Osmo Nano'], ['radio', 'Radio', 'ex. Crossfire (XF Nano)']])}
+    <div class="lbl">Notes</div><textarea id="nt">${esc(T.notes)}</textarea>
+    <button class="bt" id="ok">Enregistrer</button><div class="m" style="margin-top:8px">Effet tout de suite sur le téléphone ; envoyé au Hangar au prochain envoi (⏳).</div>`;
+  $('#ok').onclick = () => { document.querySelectorAll('[data-k]').forEach(i => T[i.dataset.k] = i.value.trim()); T.notes = $('#nt').value.trim();
+    if (!T.nom) return toast('Le drone doit avoir un nom');
+    if (T.nom.toLowerCase() !== d.nom.toLowerCase() && ((D.listes() || {}).drones || []).some(x => x.nom.toLowerCase() === T.nom.toLowerCase())) return toast('Un autre drone a déjà ce nom');
+    const ch = {}; C.forEach(k => { if ((d[k] || '') !== T[k]) ch[k] = T[k]; });
+    if (!Object.keys(ch).length) return go('fiche');
+    enregistrerModif('drone', d, ch); S.ed = null; toast('Drone modifié'); go('fiche'); };
 }
 
 // ---------- crash / dégâts
@@ -536,9 +602,9 @@ function pCrash() {
 const enBase64 = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
 async function pEnvoi() {
   const V = D.vols().filter(v => !v.envoye), E = D.entr().filter(e => !e.envoye), N = D.nouv(), ND = N.drones.filter(x => !x.envoye), NB = N.batteries.filter(x => !x.envoye);
-  const NS = N.spots.filter(x => !x.envoye), PD = N.photos_drones.filter(x => !x.envoye), RC = N.reglages.filter(x => !x.envoye), EB = N.etats.filter(x => !x.envoye), CH = N.charges.filter(x => !x.envoye);
+  const NS = N.spots.filter(x => !x.envoye), PD = N.photos_drones.filter(x => !x.envoye), RC = N.reglages.filter(x => !x.envoye), EB = N.etats.filter(x => !x.envoye), CH = N.charges.filter(x => !x.envoye), MO = N.modifs.filter(x => !x.envoye);
   const tailleMo = E.reduce((t, e) => t + e.medias.reduce((a, m) => a + (m.taille || 0), 0), 0) / 1e6 * 1.37;
-  $('#main').innerHTML = `<div class="cd"><b>${V.length} vol(s) · ${E.length} crash / entretien${ND.length ? ` · ${ND.length} nouveau(x) drone(s)` : ''}${NB.length ? ` · ${NB.length} nouvelle(s) batterie(s)` : ''}${NS.length ? ` · ${NS.length} spot(s)` : ''}${PD.length ? ` · ${PD.length} photo(s) de drone` : ''}${RC.length ? ` · ${RC.length} réglage(s) caméra` : ''}${EB.length ? ` · ${EB.length} batterie(s) déclassée(s)` : ''}${CH.length ? ` · ${CH.length} statut(s) de charge` : ''}</b><div class="m">Fichier d’environ ${Math.max(0.1, tailleMo).toFixed(1).replace('.', ',')} Mo${tailleMo > 80 ? ' : vidéos lourdes, préfère le Wi-Fi' : ''}</div></div>
+  $('#main').innerHTML = `<div class="cd"><b>${V.length} vol(s) · ${E.length} crash / entretien${ND.length ? ` · ${ND.length} nouveau(x) drone(s)` : ''}${NB.length ? ` · ${NB.length} nouvelle(s) batterie(s)` : ''}${NS.length ? ` · ${NS.length} spot(s)` : ''}${PD.length ? ` · ${PD.length} photo(s) de drone` : ''}${RC.length ? ` · ${RC.length} réglage(s) caméra` : ''}${EB.length ? ` · ${EB.length} batterie(s) déclassée(s)` : ''}${CH.length ? ` · ${CH.length} statut(s) de charge` : ''}${MO.length ? ` · ${MO.length} modification(s)` : ''}</b><div class="m">Fichier d’environ ${Math.max(0.1, tailleMo).toFixed(1).replace('.', ',')} Mo${tailleMo > 80 ? ' : vidéos lourdes, préfère le Wi-Fi' : ''}</div></div>
     <div class="cd"><b>Comment faire</b><ol style="margin:6px 0 0 18px;padding:0"><li>Touche « Créer le fichier ».</li><li>Choisis <b>« Enregistrer dans Fichiers »</b>.</li><li>Va dans <b>OneDrive → EmirFly Hangar → Téléphone</b>, puis « Enregistrer ».</li></ol>
       <div class="m" style="margin-top:6px">Le Hangar du PC l’importera tout seul au démarrage (vols, crashs, photos).</div></div>
     <button class="bt" id="go">Créer le fichier</button><div id="apres"></div>`;
@@ -553,7 +619,7 @@ async function pEnvoi() {
       y.photo = P[0] || null; y.photos = P; out.push(y); } return out; };
     const avecCle = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x); delete y.mini; const bl = x.cle ? await media.get(x.cle) : null; y.photo = bl ? { nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) } : null; out.push(y); } return out; };
     const contenu = JSON.stringify({ format: 'emirfly-telephone', version: 2, envoi_id: id, cree: now.toISOString(), nouveaux_drones: await avecPhoto(ND), nouvelles_batteries: await avecPhoto(NB), vols: V, entretiens: ent,
-      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC), etats_batteries: EB, charges_batteries: CH });
+      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC), etats_batteries: EB, charges_batteries: CH, modifications: MO });
     const nom = `emirfly_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
     const fichier = new File([contenu], nom, { type: 'application/json' });
     let partage = false;
@@ -565,7 +631,7 @@ async function pEnvoi() {
       LS.set('vols', D.vols().map(v => V.find(x => x.uid === v.uid) ? Object.assign(v, { envoye: true, envoi: id }) : v));
       LS.set('entretiens', D.entr().map(e => E.find(x => x.uid === e.uid) ? Object.assign(e, { envoye: true, envoi: id }) : e));
       const N2 = D.nouv(); N2.drones.forEach(x => { if (ND.find(y => y.id === x.id)) x.envoye = true; }); N2.batteries.forEach(x => { if (NB.find(y => y.id === x.id)) x.envoye = true; });
-      N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; }); N2.etats.forEach(x => { if (EB.find(y => y.uid === x.uid)) x.envoye = true; }); N2.charges.forEach(x => { if (CH.find(y => y.uid === x.uid)) x.envoye = true; });
+      N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; }); N2.etats.forEach(x => { if (EB.find(y => y.uid === x.uid)) x.envoye = true; }); N2.charges.forEach(x => { if (CH.find(y => y.uid === x.uid)) x.envoye = true; }); N2.modifs.forEach(x => { if (MO.find(y => y.uid === x.uid)) x.envoye = true; });
       N2.charges = N2.charges.filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 30 * 864e5);
       for (const x of N2.photos_drones) if (PD.find(y => y.id === x.id)) { x.envoye = true; await media.del(x.cle); }
       N2.photos_drones = N2.photos_drones.filter(x => !x.envoye); LS.set('nouveaux', N2);
