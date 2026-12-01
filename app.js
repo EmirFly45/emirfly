@@ -20,24 +20,43 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [] });
+const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
   listes: () => { const L = LS.get('listes', null), N = LS.get('nouveaux', { drones: [], batteries: [] }); if (!L && !N.drones.length && !N.batteries.length) return null;
     const B = L || { drones: [], batteries: [], spots: [], liste_crash: [] };
     return Object.assign({}, B, { drones: [...(B.drones || []), ...N.drones.filter(d => !d.envoye)], batteries: [...(B.batteries || []), ...N.batteries.filter(b => !b.envoye)] }); } };
-const enAttente = () => { const N = D.nouv(); return [...D.vols().filter(v => !v.envoye), ...D.entr().filter(e => !e.envoye), ...['drones', 'batteries', 'spots', 'photos_drones', 'reglages'].flatMap(k => N[k].filter(x => !x.envoye))]; };
+const enAttente = () => { const N = D.nouv(); return [...D.vols().filter(v => !v.envoye), ...D.entr().filter(e => !e.envoye), ...['drones', 'batteries', 'spots', 'photos_drones', 'reglages', 'etats', 'charges'].flatMap(k => N[k].filter(x => !x.envoye))]; };
+// version 17 : état d'un pack = celui du Hangar, sauf si tu l'as déclassé sur le téléphone depuis
+const ETAT_TEL = { 'À surveiller': 'Suspect', 'Hors vol': 'Hors vol', 'Réformée': 'Réformée', 'En service': 'OK' };
+const majListes = () => { const m = /(\d+)\/(\d+)\/(\d+) (\d+):(\d+)/.exec((D.listesHangar() || {}).maj || ''); return m ? new Date(+m[3], m[2] - 1, +m[1], +m[4], +m[5]).toISOString() : ''; };
+// version 18 : statut de charge (vert chargée, bleu stockage, rouge déchargée) + cycles (+1 à chaque passage à « chargée »)
+const CHG = { chargee: ['Chargée', '#2F9E44', '#EAF3DE', '#27500A'], stockage: ['Stockage', '#378ADD', '#E6F1FB', '#0C447C'], dechargee: ['Déchargée', '#E03131', '#FCEBEB', '#791F1F'] };
+const chargeBat = b => {   // statut et cycles = Hangar + ce que tu as changé ici depuis la dernière mise à jour des listes
+  const majL = majListes(), loc = D.nouv().charges.filter(x => x.battery_id === b.id && (!x.envoye || x.date_iso > majL)).sort((a, c) => Date.parse(a.date_iso) - Date.parse(c.date_iso));
+  let statut = b.charge_statut || '', date = b.charge_date || '', cycles = +b.cycles || 0;
+  for (const x of loc) { if (x.statut === 'chargee' && statut !== 'chargee') cycles++; statut = x.statut; date = x.date_iso; }
+  return { statut, date, cycles, local: loc.some(x => !x.envoye) };
+};
+const depuis = iso => { if (!iso) return ''; const h = (Date.now() - new Date(iso).getTime()) / 36e5; return h < 1 ? 'moins d’1 h' : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} jours`; };
+const pointCharge = (b, taille) => { const c = chargeBat(b), t = taille || 14; return c.statut && CHG[c.statut] ? `<span style="display:inline-block;width:${t}px;height:${t}px;border-radius:50%;background:${CHG[c.statut][1]};vertical-align:middle"></span>` : `<span style="display:inline-block;width:${t}px;height:${t}px;border-radius:50%;border:2px solid #B4B2A9;vertical-align:middle"></span>`; };
+function changerCharge(b, statut, vol) { const N = D.nouv(); N.charges.push({ uid: uid(), battery_id: b.id, statut, date_iso: new Date().toISOString(), vol: !!vol, envoye: false }); LS.set('nouveaux', N); }
+const etatBat = b => { const majL = majListes();
+  const loc = D.nouv().etats.filter(x => x.battery_id === b.id && (!x.envoye || x.date_iso > majL)).slice(-1)[0];   // envoyé et listes rechargées depuis : c'est le Hangar qui fait foi
+  const etat = loc ? ETAT_TEL[loc.etat] || loc.etat : (b.etat || 'OK'), gonf = loc ? (loc.raisons || []).includes('Gonflée') : /^Oui/.test(b.gonflement || '');
+  const groupe = gonf || ['Réformée', 'Hors vol'].includes(etat) ? 'reforme' : ['Suspect', 'À mesurer'].includes(etat) ? 'surveiller' : 'service';
+  return { etat, groupe, local: !!loc && !loc.envoye }; };
 const spotsTout = () => [...(((D.listes() || {}).spots) || []), ...D.nouv().spots.filter(x => !x.envoye).map(x => Object.assign({ nouveau: true, nb_vols: 0, reglages: [] }, x))];
 const camerasTout = () => ((D.listes() || {}).cameras) || [{ id: 'c1', nom: 'DJI Osmo Nano', drones: ['Mark5', 'Cinelog 35'] }, { id: 'c2', nom: 'GoPro 12', drones: ['BOB57'] }, { id: 'c3', nom: 'GoPro 8 Black', drones: [] }, { id: 'c4', nom: 'DJI O3', drones: ['BOB57', 'Mark5', 'Flywoo Explorer'] }, { id: 'c5', nom: 'DJI O4', drones: ['Cinelog 25'] }];
 const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || {};
 let S = { page: 'accueil' };
 function go(p, extra) { Object.assign(S, extra || {}, { page: p }); rendu(); window.scrollTo(0, 0); }
-$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : 'accueil'); };
+$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' ? 'fichebat' : 'accueil'); };
 
 function rendu() {
   $('#retour').style.display = S.page === 'accueil' ? 'none' : '';
-  $('#titre').textContent = { accueil: 'EmirFly Hangar', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Mes vols', seance: 'Séance du ' + (S.seance || ''), mesdrones: 'Mes drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra' }[S.page] || 'EmirFly Hangar';
+  $('#titre').textContent = { accueil: 'EmirFly Hangar', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Mes vols', seance: 'Séance du ' + (S.seance || ''), mesdrones: 'Mes drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Mes batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne' }[S.page] || 'EmirFly Hangar';
   ({ accueil: pAccueil, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance,
-     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pSpots, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera })[S.page]();
+     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pSpots, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser })[S.page]();
 }
 
 // ---------- accueil
@@ -52,8 +71,8 @@ function pAccueil() {
     <button class="bt" id="nv">+ Nouveau vol</button>
     <button class="bt s" id="cr">🔧 J’ai crashé…</button>
     <button class="bt s" id="mv">⏱ Mes vols et mes séances</button>
-    <div class="row" style="gap:8px"><button class="bt s" id="mdr">🚁 Mes drones</button><button class="bt s" id="msp">📍 Mes spots</button></div>
-    <button class="bt s" id="cam">📷 Réglages caméra (avis Claude)</button>
+    <div class="row" style="gap:8px"><button class="bt s" id="mdr">🚁 Mes drones</button><button class="bt s" id="mbt">🔋 Mes batteries</button></div>
+    <div class="row" style="gap:8px"><button class="bt s" id="msp">📍 Mes spots</button><button class="bt s" id="cam">📷 Réglages caméra</button></div>
     <div class="row" style="gap:8px"><button class="bt s" id="abat">🔋 Ajouter une batterie</button><button class="bt s" id="adr">🚁 Ajouter un drone</button></div>
     ${VJ.length ? `<div class="lbl">Aujourd’hui</div>${VJ.map(v => `<div class="cd vol"><div><b>${esc(drone(v.drone_id).nom || v.drone_nom)}</b> · ${esc(v.heure)} · ${minS(v.duree_s)}<div class="m">${v.batterie ? esc(v.batterie) : 'sans batterie'}${v.lieu ? ' · ' + esc(v.lieu) : ''}</div></div>${v.envoye ? '<span class="pill p-ok">envoyé</span>' : '<span class="pill p-w">⏳</span>'}</div>`).join('')}` : ''}
     <button class="bt s" id="lst">Mettre à jour mes listes</button>`;
@@ -62,7 +81,7 @@ function pAccueil() {
   $('#cr').onclick = () => go('crash', { crash: null });
   $('#mv').onclick = () => go('mesvols');
   $('#abat').onclick = () => go('nbat', { retourVers: 'accueil' }); $('#adr').onclick = () => go('ndrone', { retourVers: 'accueil' });
-  $('#mdr').onclick = () => go('mesdrones'); $('#msp').onclick = () => go('spots'); $('#cam').onclick = () => go('camera', { camT: null, retourCam: 'accueil' });
+  $('#mdr').onclick = () => go('mesdrones'); $('#mbt').onclick = () => go('mesbats'); $('#msp').onclick = () => go('spots'); $('#cam').onclick = () => go('camera', { camT: null, retourCam: 'accueil' });
   document.querySelectorAll('[data-fi]').forEach(c => c.onclick = () => go('fiche', { ficheId: idDe(c.dataset.fi) }));
   ($('#lst') || {}).onclick = () => go('listes'); if ($('#lst0')) $('#lst0').onclick = () => go('listes');
 }
@@ -99,12 +118,14 @@ function pMesVols() {
         <div class="m">${esc(nbParDrone.join(' · '))} · ${x.nb} vol${x.nb > 1 ? 's' : ''}${x.lieu ? ' · ' + esc(x.lieu) : ''}${x.vols.some(v => v.attente) ? ' · ⏳' : ''}</div></div>`; }).join('') || '<div class="m">Pas encore de séance. Charge tes listes depuis OneDrive (accueil → Mettre à jour mes listes).</div>'}`;
   document.querySelectorAll('[data-se]').forEach(c => c.onclick = () => { S.seanceObj = SE[+c.dataset.se]; go('seance', { seance: SE[+c.dataset.se].date }); });
 }
+const COULEURS_DR = ['#E8590C', '#378ADD', '#2F9E44', '#9C36B5', '#C2255C', '#0B7285'];
 function pSeance() {
   const x = S.seanceObj; if (!x) return go('mesvols');
   const dr = [...new Set(x.vols.map(v => v.drone))], packs = new Set(x.vols.map(v => v.batterie).filter(Boolean));
   $('#main').innerHTML = `<div class="cd"><div class="vol"><b>Total</b><b>${esc(minS(x.duree_s))}</b></div><div class="m">${x.nb} vol${x.nb > 1 ? 's' : ''} · ${dr.length} drone${dr.length > 1 ? 's' : ''}${packs.size ? ` · ${packs.size} pack${packs.size > 1 ? 's' : ''}` : ''}${x.lieu ? ' · ' + esc(x.lieu) : ''}</div></div>
-    ${dr.map(d => { const V = x.vols.filter(v => v.drone === d); return `<div class="lbl">${esc(d)} · ${V.length} vol${V.length > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}</div>
-      ${V.map(v => `<div class="cd"><div class="vol"><span>${esc(v.heure)} · ${esc(v.nom)}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? ' · pas encore envoyé ⏳' : ''}</div></div>`).join('')}`; }).join('')}`;
+    ${dr.map((d, k) => { const V = x.vols.filter(v => v.drone === d), col = COULEURS_DR[k % COULEURS_DR.length], dd = ((D.listes() || {}).drones || []).find(y => y.nom === d) || {};   // version 19 : nom du drone bien visible
+      return `<div class="row" style="gap:10px;margin:18px 0 8px">${avatar(dd, '🚁').replace('margin:-4px 6px -4px -6px', 'margin:0').replace(/26px/g, '34px')}<div><div style="font-size:19px;font-weight:700">${esc(d)}</div><div class="m">${V.length} vol${V.length > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}</div></div></div>
+      ${V.map(v => `<div class="cd" style="border-left:5px solid ${col}"><div class="vol"><span>${esc(v.heure)} · ${esc(v.nom)}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? ' · pas encore envoyé ⏳' : ''}</div></div>`).join('')}`; }).join('')}`;
 }
 
 // ---------- listes (drones, batteries, spots) venues du Hangar
@@ -132,11 +153,12 @@ function brouillon() {
 function sauveBrouillon() { LS.set('brouillon', S.brouillon); }
 function pVol() {
   const B = brouillon(), L = D.listes() || { drones: [], batteries: [], spots: [] };
-  const bats = (L.batteries || []).filter(b => !B.drone_id || !(b.drones || []).length || (b.drones || []).includes(B.drone_id));
-  const autres = (L.batteries || []).filter(b => !bats.includes(b));
+  const okVol = (L.batteries || []).filter(b => etatBat(b).groupe !== 'reforme');
+  const bats = okVol.filter(b => !B.drone_id || !(b.drones || []).length || (b.drones || []).includes(B.drone_id));
+  const autres = okVol.filter(b => !bats.includes(b));
   $('#main').innerHTML = `
     <div class="lbl">Drone</div><div class="chips">${(L.drones || []).map(d => `<button class="chip ${B.drone_id === d.id ? 'on' : ''}" data-dr="${d.id}">${avatar(d, '🚁')}${esc(d.nom)}${d.externe ? ' 👤' : ''}${d.nouveau ? ' ✚' : ''}</button>`).join('')}<button class="chip" id="ndr" style="border-style:dashed;color:var(--or)">+ Autre drone</button></div>
-    <div class="lbl">Batterie</div><div class="chips">${bats.map(b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${avatar(b, '🔋')}${esc(batNom(b))}</button>`).join('')}
+    <div class="lbl">Batterie</div><div class="chips">${bats.map(b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${avatar(b, '🔋')}${esc(batNom(b))}${etatBat(b).groupe === 'surveiller' ? ' ⚠' : ''}</button>`).join('')}
       ${autres.length ? `<button class="chip" id="autres">Autres…</button>` : ''}<button class="chip ${B.battery_id === null ? 'on' : ''}" data-ba="">aucune</button><button class="chip" id="nba" style="border-style:dashed;color:var(--or)">+ Batterie</button></div>
     <div id="autresL" class="chips" style="display:none;margin-top:8px">${autres.map(b => `<button class="chip ${B.battery_id === b.id ? 'on' : ''}" data-ba="${b.id}" style="text-align:left">${avatar(b, '🔋')}${esc(batNom(b))}</button>`).join('')}</div>
     <div class="lbl">Temps de vol (lu sur la radio ou l’OSD)</div><div class="cd"><div class="row" style="justify-content:center;gap:10px">
@@ -169,6 +191,7 @@ function pVol() {
     if (!B.heure_tapee) { const dep = new Date(Date.now() - B.duree_s * 1000 - 60000); B.heure = heureFr(dep); B.date = dateFr(dep); }   // heure de décollage ≈ maintenant − temps de vol (pour retrouver le log blackbox du même vol)
     const d = drone(B.drone_id), b = ((D.listes() || {}).batteries || []).find(x => x.id === B.battery_id);
     const V = D.vols(); V.push(Object.assign({}, B, { drone_nom: d.nom || '', batterie: b ? batNom(b) : '', cree: new Date().toISOString(), envoye: false })); LS.set('vols', V);
+    if (b && b.id) changerCharge(b, 'dechargee', true);   // après le vol, le pack est déchargé
     LS.set('dernier_choix', { drone_id: B.drone_id, type: B.type }); LS.set('brouillon', null); S.brouillon = null; S.gpsDemande = 0;
     toast('Vol enregistré dans le téléphone'); go('accueil'); };
   $('#crv').onclick = () => { lit(); go('crash', { crash: null, crashDrone: B.drone_id, crashVol: B.uid }); };
@@ -196,7 +219,7 @@ function prendrePosition(B) {
 
 // ---------- nouveau drone / nouvelle batterie (créés au Hangar au prochain envoi ; id provisoire « n_… »)
 const batNom = b => {   // « Tattu R-Line · 1400 mAh · 6S · n° 53 » (pas deux fois « 6S », capacité toujours affichée)
-  const nm = [b.marque, b.modele].filter(Boolean).join(' ').replace(/\s*\b\d+\s*S\b/gi, '').replace(/\s*\b\d{3,5}\s*mAh\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+  const nm = [b.marque, b.modele].filter(Boolean).join(' ').replace(/\s*\b\d+\s*S\b/gi, '').replace(/\s*\b\d{3,5}\s*mAh\b/gi, '').replace(/\s*\b\d+(?:[.,]\d+)?\s*V\b/gi, '').replace(/\s{2,}/g, ' ').trim();
   return [nm, b.capacite ? `${b.capacite} mAh` : 'capacité ?', b.cellules || '', b.numero ? `n° ${b.numero}` : ''].filter(Boolean).join(' · ');
 };
 const avatar = (x, emoji) => x && x.photo ? `<img src="${x.photo}" alt="" style="width:26px;height:26px;border-radius:50%;object-fit:cover;vertical-align:middle;margin:-4px 6px -4px -6px">` : `<span style="display:inline-block;width:26px;height:26px;line-height:26px;text-align:center;border-radius:50%;background:#EEF0F3;margin:-4px 6px -4px -6px">${emoji}</span>`;
@@ -419,6 +442,68 @@ function pCameraReponse(T) {
     LS.set('nouveaux', N); S.camT = null; toast('Réglages gardés'); if (S.retourCam === 'fichespot' && S.spotObj) go('fichespot'); else go(S.retourCam || 'accueil'); };
 }
 
+// ---------- version 17 : mes batteries (liste, fiche, déclasser sur le terrain)
+const bat = id => (((D.listes() || {}).batteries) || []).find(b => b.id === id) || {};
+const PILL_B = { service: 'p-ok', surveiller: 'p-w', reforme: 'p-w' };
+function pMesBats() {
+  const L = ((D.listes() || {}).batteries || []).filter(b => !b.externe);
+  const ligne = b => { const e = etatBat(b), c = chargeBat(b), vieux = c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5;
+    return `<div class="cd vol" data-fb="${b.id}" style="cursor:pointer;${e.groupe === 'reforme' ? 'opacity:.6' : ''}"><div class="row" style="gap:10px;align-items:flex-start">
+    <a data-cs="${b.id}" style="padding:6px;margin:-4px 0 0 -6px" aria-label="Changer le statut de charge">${pointCharge(b, 18)}</a>
+    <div><b>${esc(batNom(b))}</b><div class="m">${c.statut ? `${CHG[c.statut][0]} depuis ${depuis(c.date)}` : 'charge ?'} · ${c.cycles} cycle${c.cycles > 1 ? 's' : ''}${c.local ? ' ⏳' : ''}${e.groupe !== 'service' ? ` · <span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>` : ''}</div>
+    ${vieux ? '<div class="m" style="color:#C2410C;font-weight:600">Chargée depuis plus de 3 jours : mets-la en stockage</div>' : ''}</div></div><span class="m">›</span></div>`; };
+  const G = g => L.filter(b => etatBat(b).groupe === g);
+  $('#main').innerHTML = `${[['service', 'En service'], ['surveiller', 'À surveiller']].map(([g, t]) => G(g).length ? `<div class="lbl">${t} (${G(g).length})</div>${G(g).map(ligne).join('')}` : '').join('')}
+    ${G('reforme').length ? `<details><summary class="lbl" style="cursor:pointer">Réformées / hors vol (${G('reforme').length})</summary>${G('reforme').map(ligne).join('')}</details>` : ''}
+    ${L.length ? '' : '<div class="m">Charge tes listes (accueil → Mettre à jour mes listes).</div>'}
+    <button class="bt" id="ab">+ Ajouter une batterie</button>`;
+  document.querySelectorAll('[data-fb]').forEach(c => c.onclick = () => go('fichebat', { batId: idDe(c.dataset.fb) }));
+  document.querySelectorAll('[data-cs]').forEach(a => a.onclick = ev => { ev.stopPropagation(); const b = bat(idDe(a.dataset.cs)), z = a.closest('.cd');
+    z.insertAdjacentHTML('afterend', `<div class="cd" id="chz"><div class="m" style="margin-bottom:6px">${esc(batNom(b))}</div><div class="row" style="gap:6px">${Object.entries(CHG).map(([k, [t, c, bg, tx]]) => `<button class="chip" data-ch="${k}" style="flex:1;background:${bg};color:${tx};border:${chargeBat(b).statut === k ? '2px solid ' + c : '1px solid #DDE1E7'}">● ${t}</button>`).join('')}</div></div>`);
+    document.querySelectorAll('#chz [data-ch]').forEach(x => x.onclick = () => { const av = chargeBat(b); changerCharge(b, x.dataset.ch); const ap = chargeBat(b); toast(ap.cycles > av.cycles ? `Chargée : cycle ${ap.cycles}` : CHG[x.dataset.ch][0]); pMesBats(); }); });
+  $('#ab').onclick = () => go('nbat', { retourVers: 'mesbats', nb: null });
+}
+function pFicheBat() {
+  const b = bat(S.batId); if (!b.id) return go('mesbats');
+  const e = etatBat(b), f2 = n => n == null ? '' : Number(n).toFixed(2).replace('.', ',');
+  const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
+  const hist = D.nouv().etats.filter(x => x.battery_id === b.id);
+  $('#main').innerHTML = `${b.photo ? `<img src="${b.photo}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px">` : ''}
+    <div class="cd"><b style="font-size:17px">${esc(batNom(b))}</b><div style="margin-top:6px"><span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>${e.local ? ' <span class="m">⏳ changé sur le téléphone, pas encore envoyé</span>' : ''}</div></div>
+    ${(() => { const c = chargeBat(b), H = [...D.nouv().charges.filter(x => x.battery_id === b.id && (!x.envoye || x.date_iso > majListes())).map(x => Object.assign({ ici: !x.envoye }, x)), ...(b.charges || [])].sort((a, d) => (Date.parse(d.date_iso) || 0) - (Date.parse(a.date_iso) || 0)).slice(0, 6);
+      return `<div class="cd"><div class="m">Statut de charge</div><div class="row" style="gap:6px;margin-top:6px">${Object.entries(CHG).map(([k, [t, col, bg, tx]]) => `<button class="chip" data-ch="${k}" style="flex:1;padding:12px 4px;background:${bg};color:${tx};font-weight:600;border:${c.statut === k ? '2px solid ' + col : '1px solid #DDE1E7'}">● ${t}</button>`).join('')}</div>
+        <div class="m" style="margin-top:6px">${c.statut ? CHG[c.statut][0] + ' depuis ' + depuis(c.date) : 'Pas encore indiqué'}${c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5 ? ' · <b style="color:#C2410C">mets-la en stockage</b>' : ''}</div>
+        <div style="margin-top:8px"><b style="font-size:20px">${c.cycles} cycle${c.cycles > 1 ? 's' : ''}</b> <span class="m">(+1 à chaque passage à « Chargée »)</span></div>
+        ${H.length ? `<div class="m" style="margin-top:6px">${H.map(x => { const d = new Date(x.date_iso); return `${d.toLocaleDateString('fr-BE')} ${d.toTimeString().slice(0, 5)} · ${CHG[x.statut] ? CHG[x.statut][0].toLowerCase() : x.statut}${x.vol || /vol/.test(x.source || '') ? ' (après vol)' : ''}${x.cycle ? ' (+1 cycle)' : ''}${x.ici ? ' ⏳' : ''}`; }).join('<br>')}</div>` : ''}</div>`; })()}
+    <div class="cd">${champ('Marque et modèle', [b.marque, b.modele].filter(Boolean).join(' '))}${champ('Capacité', b.capacite ? b.capacite + ' mAh' : 'à remplir')}${champ('Cellules', [b.cellules, b.chimie].filter(Boolean).join(' · '))}
+      ${champ('Décharge', b.decharge_c)}${champ('Prise', b.prise)}${champ('Achetée le', b.date_achat)}${champ('Drones', (b.drones_noms || []).join(', '))}
+      ${champ('Vols', b.nb_vols ? `${b.nb_vols} vol${b.nb_vols > 1 ? 's' : ''}${b.dernier ? ' · dernier ' + b.dernier : ''}${b.creux != null ? ' · creux ' + f2(b.creux) + ' V/cellule' : ''}` : 'pas encore de vol')}
+      ${b.notes ? `<div class="m">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(b.notes)}</div>` : ''}
+      ${hist.length ? `<div class="m">Sur le téléphone</div>${hist.map(x => `<div style="font-size:14px">${esc(x.date)} · ${esc(x.etat)}${(x.raisons || []).length ? ' : ' + esc(x.raisons.join(', ')) : ''}${x.note ? ' · ' + esc(x.note) : ''}${x.envoye ? '' : ' ⏳'}</div>`).join('')}` : ''}</div>
+    ${e.groupe === 'service' ? '<button class="bt" id="decl" style="background:#C92A2A">⚠ Elle n’est plus bonne…</button>' : '<button class="bt s" id="decl">⚠ Changer l’état…</button><button class="bt ok" id="remet">✓ Remettre en service</button>'}
+    <div class="m" style="margin-top:8px">Les détails se modifient dans le Hangar (page Batterie).</div>`;
+  $('#decl').onclick = () => go('declasser', { decl: null });
+  document.querySelectorAll('[data-ch]').forEach(x => x.onclick = () => { const av = chargeBat(b); changerCharge(b, x.dataset.ch); const ap = chargeBat(b); toast(ap.cycles > av.cycles ? `Chargée : cycle ${ap.cycles}` : CHG[x.dataset.ch][0]); pFicheBat(); });
+  if ($('#remet')) $('#remet').onclick = () => { const N = D.nouv(); N.etats.push({ uid: uid(), battery_id: b.id, etat: 'En service', raisons: [], note: '', date: dateFr(new Date()), date_iso: new Date().toISOString(), envoye: false }); LS.set('nouveaux', N); toast('Remise en service'); pFicheBat(); };
+}
+const RAISONS = ['Chute de tension', 'Gonflée', 'Chauffe', 'Moins d’autonomie', 'Choc / crash', 'Cellule déséquilibrée'];
+function pDeclasser() {
+  const b = bat(S.batId); if (!b.id) return go('mesbats');
+  const T = S.decl = S.decl || { etat: 'À surveiller', raisons: [], note: '' };
+  $('#main').innerHTML = `<div class="cd"><b>${esc(batNom(b))}</b></div>
+    <div class="lbl">Nouvel état</div><div class="chips">${['À surveiller', 'Hors vol', 'Réformée'].map(x => `<button class="chip ${T.etat === x ? 'on' : ''}" data-et="${x}">${x}</button>`).join('')}</div>
+    <div class="m" style="margin-top:6px">À surveiller = encore proposée pour voler (avec ⚠) · Hors vol / Réformée = plus proposée.</div>
+    <div class="lbl">Pourquoi (touche tout ce qui va)</div><div class="chips">${RAISONS.map(x => `<button class="chip ${T.raisons.includes(x) ? 'on' : ''}" data-ra="${esc(x)}">${esc(x)}</button>`).join('')}</div>
+    ${T.raisons.includes('Gonflée') ? '<div class="cd" style="background:#FFF4E5;margin-top:8px"><b>Gonflée = réforme.</b> Ne la recharge plus, stocke-la dans un sac ignifugé, puis recyclage (Bebat).</div>' : ''}
+    <div class="lbl">Note (facultatif)</div><textarea id="no" placeholder="ex. coupe à 3,3 V après 2 min, cellule 4 à 3,6 V">${esc(T.note)}</textarea>
+    <button class="bt" id="ok">Enregistrer</button><div class="m" style="margin-top:8px">Effet tout de suite sur le téléphone ; part au Hangar au prochain envoi (noté avec la date dans les notes du pack).</div>`;
+  const lit = () => { T.note = $('#no').value.trim(); };
+  document.querySelectorAll('[data-et]').forEach(x => x.onclick = () => { lit(); T.etat = x.dataset.et; pDeclasser(); });
+  document.querySelectorAll('[data-ra]').forEach(x => x.onclick = () => { lit(); const r = x.dataset.ra; T.raisons = T.raisons.includes(r) ? T.raisons.filter(y => y !== r) : [...T.raisons, r]; if (r === 'Gonflée' && T.raisons.includes(r)) T.etat = 'Réformée'; pDeclasser(); });
+  $('#ok').onclick = () => { lit(); const N = D.nouv(); N.etats.push({ uid: uid(), battery_id: b.id, etat: T.etat, raisons: T.raisons, note: T.note, date: dateFr(new Date()), date_iso: new Date().toISOString(), envoye: false });
+    LS.set('nouveaux', N); S.decl = null; toast(`${batNom(b)} : ${T.etat}`); go('fichebat'); };
+}
+
 // ---------- crash / dégâts
 function pCrash() {
   const L = D.listes() || { drones: [] };
@@ -451,9 +536,9 @@ function pCrash() {
 const enBase64 = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
 async function pEnvoi() {
   const V = D.vols().filter(v => !v.envoye), E = D.entr().filter(e => !e.envoye), N = D.nouv(), ND = N.drones.filter(x => !x.envoye), NB = N.batteries.filter(x => !x.envoye);
-  const NS = N.spots.filter(x => !x.envoye), PD = N.photos_drones.filter(x => !x.envoye), RC = N.reglages.filter(x => !x.envoye);
+  const NS = N.spots.filter(x => !x.envoye), PD = N.photos_drones.filter(x => !x.envoye), RC = N.reglages.filter(x => !x.envoye), EB = N.etats.filter(x => !x.envoye), CH = N.charges.filter(x => !x.envoye);
   const tailleMo = E.reduce((t, e) => t + e.medias.reduce((a, m) => a + (m.taille || 0), 0), 0) / 1e6 * 1.37;
-  $('#main').innerHTML = `<div class="cd"><b>${V.length} vol(s) · ${E.length} crash / entretien${ND.length ? ` · ${ND.length} nouveau(x) drone(s)` : ''}${NB.length ? ` · ${NB.length} nouvelle(s) batterie(s)` : ''}${NS.length ? ` · ${NS.length} spot(s)` : ''}${PD.length ? ` · ${PD.length} photo(s) de drone` : ''}${RC.length ? ` · ${RC.length} réglage(s) caméra` : ''}</b><div class="m">Fichier d’environ ${Math.max(0.1, tailleMo).toFixed(1).replace('.', ',')} Mo${tailleMo > 80 ? ' : vidéos lourdes, préfère le Wi-Fi' : ''}</div></div>
+  $('#main').innerHTML = `<div class="cd"><b>${V.length} vol(s) · ${E.length} crash / entretien${ND.length ? ` · ${ND.length} nouveau(x) drone(s)` : ''}${NB.length ? ` · ${NB.length} nouvelle(s) batterie(s)` : ''}${NS.length ? ` · ${NS.length} spot(s)` : ''}${PD.length ? ` · ${PD.length} photo(s) de drone` : ''}${RC.length ? ` · ${RC.length} réglage(s) caméra` : ''}${EB.length ? ` · ${EB.length} batterie(s) déclassée(s)` : ''}${CH.length ? ` · ${CH.length} statut(s) de charge` : ''}</b><div class="m">Fichier d’environ ${Math.max(0.1, tailleMo).toFixed(1).replace('.', ',')} Mo${tailleMo > 80 ? ' : vidéos lourdes, préfère le Wi-Fi' : ''}</div></div>
     <div class="cd"><b>Comment faire</b><ol style="margin:6px 0 0 18px;padding:0"><li>Touche « Créer le fichier ».</li><li>Choisis <b>« Enregistrer dans Fichiers »</b>.</li><li>Va dans <b>OneDrive → EmirFly Hangar → Téléphone</b>, puis « Enregistrer ».</li></ol>
       <div class="m" style="margin-top:6px">Le Hangar du PC l’importera tout seul au démarrage (vols, crashs, photos).</div></div>
     <button class="bt" id="go">Créer le fichier</button><div id="apres"></div>`;
@@ -468,7 +553,7 @@ async function pEnvoi() {
       y.photo = P[0] || null; y.photos = P; out.push(y); } return out; };
     const avecCle = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x); delete y.mini; const bl = x.cle ? await media.get(x.cle) : null; y.photo = bl ? { nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) } : null; out.push(y); } return out; };
     const contenu = JSON.stringify({ format: 'emirfly-telephone', version: 2, envoi_id: id, cree: now.toISOString(), nouveaux_drones: await avecPhoto(ND), nouvelles_batteries: await avecPhoto(NB), vols: V, entretiens: ent,
-      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC) });
+      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), reglages_camera: await avecPhoto(RC), etats_batteries: EB, charges_batteries: CH });
     const nom = `emirfly_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
     const fichier = new File([contenu], nom, { type: 'application/json' });
     let partage = false;
@@ -480,7 +565,8 @@ async function pEnvoi() {
       LS.set('vols', D.vols().map(v => V.find(x => x.uid === v.uid) ? Object.assign(v, { envoye: true, envoi: id }) : v));
       LS.set('entretiens', D.entr().map(e => E.find(x => x.uid === e.uid) ? Object.assign(e, { envoye: true, envoi: id }) : e));
       const N2 = D.nouv(); N2.drones.forEach(x => { if (ND.find(y => y.id === x.id)) x.envoye = true; }); N2.batteries.forEach(x => { if (NB.find(y => y.id === x.id)) x.envoye = true; });
-      N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; });
+      N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; }); N2.etats.forEach(x => { if (EB.find(y => y.uid === x.uid)) x.envoye = true; }); N2.charges.forEach(x => { if (CH.find(y => y.uid === x.uid)) x.envoye = true; });
+      N2.charges = N2.charges.filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 30 * 864e5);
       for (const x of N2.photos_drones) if (PD.find(y => y.id === x.id)) { x.envoye = true; await media.del(x.cle); }
       N2.photos_drones = N2.photos_drones.filter(x => !x.envoye); LS.set('nouveaux', N2);
       for (const e of E) for (const m of e.medias) await media.del(m.cle);   // les photos sont maintenant au Hangar : on libère le téléphone
