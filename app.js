@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 25;
+const VERSION_APP = 26;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -58,6 +58,11 @@ function go(p, extra) { Object.assign(S, extra || {}, { page: p }); if (RACINES[
 document.querySelectorAll('#tabs [data-tab]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
 $('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'plus' : (S.onglet || 'accueil')); };
 
+// version 26 : une image avec data-g="clé" est remplacée par sa grande photo (mémoire médias) dès qu'elle est affichée
+const URLS_G = {};
+async function grandes() { for (const im of document.querySelectorAll('img[data-g]')) { const k = im.dataset.g; if (!k || im.dataset.ok) continue; im.dataset.ok = '1';
+  try { if (!URLS_G[k]) { const bl = await media.get(k); if (bl) URLS_G[k] = URL.createObjectURL(bl); } if (URLS_G[k]) im.src = URLS_G[k]; } catch (e) {} } }
+new MutationObserver(() => grandes()).observe(document.getElementById('main'), { childList: true, subtree: true });
 function rendu() {
   $('#retour').style.display = RACINES[S.page] ? 'none' : '';
   const ong = RACINES[S.page] ? S.page : (ONGLET_DE[S.page] || S.onglet || 'accueil');
@@ -200,6 +205,9 @@ function pListes() {
   $('#f').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { const j = JSON.parse(await f.text()); if (j.format !== 'emirfly-listes') throw new Error('ce n’est pas le fichier listes_telephone.json');
+      const GEN = { drones: 'd', batteries: 'b', spots: 's' };   // version 26 : grandes photos nettes -> mémoire médias
+      for (const [k, g] of Object.entries(GEN)) for (const x of (j[k] || [])) { if (x.photo_g) { try { await media.put(`g_${g}_${x.id}`, await (await fetch(x.photo_g)).blob()); } catch (e) {} } delete x.photo_g; }
+      for (const k in URLS_G) delete URLS_G[k];
       LS.set('listes', j); toast(`Listes chargées : ${(j.drones || []).length} drones, ${(j.batteries || []).length} batteries`); go('accueil'); }
     catch (err) { toast('Fichier illisible : ' + err.message); }
   };
@@ -305,7 +313,7 @@ const avatar = (x, emoji) => x && x.photo ? `<img src="${x.photo}" alt="" style=
 async function photoReduite(file) {   // photo prise avec l'iPhone -> JPEG 1600 px (assez pour que l'IA lise l'etiquette)
   const img = await createImageBitmap(file); const k = Math.min(1, 1600 / Math.max(img.width, img.height));
   const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-  return { grande: c.toDataURL('image/jpeg', 0.88), mini: (() => { const m = document.createElement('canvas'), t = 96, sd = Math.min(c.width, c.height); m.width = m.height = t;
+  return { grande: c.toDataURL('image/jpeg', 0.88), mini: (() => { const m = document.createElement('canvas'), t = 192, sd = Math.min(c.width, c.height); m.width = m.height = t;
     m.getContext('2d').drawImage(c, (c.width - sd) / 2, (c.height - sd) / 2, sd, sd, 0, 0, t, t); return m.toDataURL('image/jpeg', 0.8); })() };
 }
 const idDe = x => /^-?\d+$/.test(String(x)) ? +x : String(x);
@@ -397,7 +405,7 @@ function pFicheDrone() {
   const N = D.nouv(), att = N.photos_drones.filter(x => x.drone_id === d.id && !x.envoye).slice(-1)[0];
   const ph = att ? att.mini : d.photo, cams = camerasTout().filter(c => (c.drones || []).includes(d.nom));
   const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
-  $('#main').innerHTML = `<button class="bt s" id="edit" style="margin:0 0 10px">✎ Modifier ce drone${d.modifie ? ' ⏳' : ''}</button><div class="cd" style="text-align:center">${ph ? `<img src="${ph}" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px">` : '<div class="m" style="padding:40px 0">Pas encore de photo</div>'}
+  $('#main').innerHTML = `<button class="bt s" id="edit" style="margin:0 0 10px">✎ Modifier ce drone${d.modifie ? ' ⏳' : ''}</button><div class="cd" style="text-align:center">${ph ? `<img src="${ph}" data-g="${att ? att.cle : (d.photo_cles || [])[0] || 'g_d_' + d.id}" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px">` : '<div class="m" style="padding:40px 0">Pas encore de photo</div>'}
       ${att ? '<div class="m" style="margin-top:6px">Nouvelle photo ⏳ : partira au prochain envoi au Hangar.</div>' : ''}
       <label class="bt s" style="text-align:center">📷 ${ph ? 'Changer la photo' : 'Ajouter une photo'}<input type="file" id="pho" accept="image/*" style="display:none"></label></div>
     <div class="cd">${champ('Catégorie', d.categorie)}${d.externe ? champ(d.client ? 'Client' : 'Propriétaire', d.proprietaire) + champ('Rencontré', d.rencontre) : ''}${champ('Contrôleur de vol', [d.fc, d.betaflight ? 'Betaflight ' + d.betaflight : ''].filter(Boolean).join(' · '))}
@@ -441,7 +449,7 @@ function pNouveauSpot() {
 function pFicheSpot() {
   const x = S.spotObj; if (!x) return go('spots');
   const loc = D.nouv().reglages.filter(r => r.spot === x.nom), R = [...loc.map(r => Object.assign({ attente: !r.envoye }, r)), ...(x.reglages || [])];
-  $('#main').innerHTML = `${x.photo ? `<img src="${x.photo}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px">` : ''}
+  $('#main').innerHTML = `${x.photo ? `<img src="${x.photo}" data-g="${(x.photo_cles || [])[0] || x.photo_cle || 'g_s_' + x.id}" style="width:100%;max-height:260px;object-fit:cover;border-radius:12px">` : ''}
     <div class="cd">${x.lat != null ? `<div>📍 ${(+x.lat).toFixed(5)}, ${(+x.lon).toFixed(5)}</div>` : ''}<div class="m">${x.nb_vols ? `${x.nb_vols} vol${x.nb_vols > 1 ? 's' : ''}${x.dernier ? ' · dernier ' + esc(x.dernier) : ''}` : 'pas encore de vol'}</div>${x.note ? `<div style="margin-top:6px">${esc(x.note)}</div>` : ''}</div>
     <button class="bt" id="cam">📷 Réglages caméra sur ce spot</button>
     <div class="lbl">Réglages caméra gardés</div>${R.map(r => `<div class="cd"><b>${esc([r.camera || r.camera_nom, r.drone || r.drone_nom].filter(Boolean).join(' · '))}</b> <span class="m">${esc(r.date || '')}${r.style ? ' · ' + esc(r.style) : ''}${r.attente ? ' · ⏳' : ''}</span><div style="white-space:pre-wrap;margin-top:4px;font-size:14px">${esc(r.texte || '')}</div></div>`).join('') || '<div class="m">Rien encore : demande l’avis de Claude, puis colle sa réponse.</div>'}`;
@@ -549,7 +557,7 @@ function pFicheBat() {
   const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
   const hist = D.nouv().etats.filter(x => x.battery_id === b.id);
   $('#main').innerHTML = `<div class="cd"><b style="font-size:18px">${esc(batNom(b))}</b><div style="margin-top:6px"><span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>${e.local ? ' <span class="m">⏳ changé sur le téléphone, pas encore envoyé</span>' : ''}</div>
-      <div id="bph" style="margin-top:10px;cursor:pointer">${b.photo ? `<img src="${b.photo}" style="width:100%;max-height:220px;object-fit:cover;border-radius:12px"><div class="m" style="text-align:center">Touche la photo pour la changer</div>` : '<div style="border:1px dashed #C9CED6;border-radius:12px;padding:18px;text-align:center;color:#5F6472">📷 Ajouter une photo de l’étiquette</div>'}</div></div>
+      <div id="bph" style="margin-top:10px;cursor:pointer">${b.photo ? `<img src="${b.photo}" data-g="${(b.photo_cles || [])[0] || 'g_b_' + b.id}" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px"><div class="m" style="text-align:center">Touche la photo pour la changer</div>` : '<div style="border:1px dashed #C9CED6;border-radius:12px;padding:18px;text-align:center;color:#5F6472">📷 Ajouter une photo de l’étiquette</div>'}</div></div>
     ${(() => { const c = chargeBat(b), H = [...D.nouv().charges.filter(x => x.battery_id === b.id && (!x.envoye || x.date_iso > majListes())).map(x => Object.assign({ ici: !x.envoye }, x)), ...(b.charges || [])].sort((a, d) => (Date.parse(d.date_iso) || 0) - (Date.parse(a.date_iso) || 0)).slice(0, 6);
       return `<div class="cd"><div class="m">Statut de charge</div><div class="row" style="gap:6px;margin-top:6px">${Object.entries(CHG).map(([k, [t, col, bg, tx]]) => `<button class="chip" data-ch="${k}" style="flex:1;padding:12px 4px;background:${bg};color:${tx};font-weight:600;border:${c.statut === k ? '2px solid ' + col : '1px solid #DDE1E7'}">● ${t}</button>`).join('')}</div>
         <div class="m" style="margin-top:6px">${c.statut ? CHG[c.statut][0] + ' depuis ' + depuis(c.date) : 'Pas encore indiqué'}${c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5 ? ' · <b style="color:#C2410C">mets-la en stockage</b>' : ''}</div>
