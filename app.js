@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 27;
+const VERSION_APP = 28;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -180,7 +180,7 @@ const JOURS = ['Dim', 'Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam'];
 const jourDe = d => { const [j, m, a] = d.split('/').map(Number); return JOURS[new Date(a, m - 1, j).getDay()] || ''; };
 const cleD = d => { const [j, m, a] = (d || '01/01/1900').split('/'); return a + m + j; };
 const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
-const jourLong = d => { const [j, m, a] = String(d || '').split('/').map(Number); if (!a) return d || ''; return `${jourDe(d)}. ${j} ${MOIS[m - 1]}${a !== new Date().getFullYear() ? ' ' + a : ''}`; };
+const jourLong = d => { const [j, m, a] = String(d || '').split('/').map(Number); if (!a) return d || ''; return `${d} ${jourDe(d)}.`; };   // version 28 : « 01/12/2026 Mar. » (Amir)
 const COULEURS_DR = ['#E8590C', '#378ADD', '#2F9E44', '#9C36B5', '#C2255C', '#0B7285'];
 const couleurDr = nom => { const L = (((D.listes() || {}).drones) || []).filter(d => !d.externe).map(d => d.nom), i = L.indexOf(nom); return i < 0 ? '#888780' : COULEURS_DR[i % COULEURS_DR.length]; };
 function seancesTout() {   // séances du Hangar + vols encodés ici et pas encore envoyés (⏳)
@@ -207,10 +207,10 @@ function pMesVols() {
     ${SE.map((x, i) => { const dr = [...new Set(x.vols.map(v => v.drone))], [, mm, aa] = x.date.split('/'), mois = `${MOIS[+mm - 1]} ${aa}`, prev = i ? SE[i - 1].date.split('/') : null;
       const titreMois = !prev || prev[1] !== mm || prev[2] !== aa ? `<div class="lbl" style="text-transform:uppercase;letter-spacing:.5px;margin-top:18px">${esc(mois)}</div>` : '';
       return `${titreMois}<div class="cd" data-se="${i}" style="cursor:pointer"><div class="vol"><b style="font-size:17px">${esc(jourLong(x.date))}</b><b>${esc(minS(x.duree_s))}</b></div>
-        ${x.lieu ? `<div class="m">${esc(x.lieu)}</div>` : ''}${tagsMeteo(x.meteo)}
+        ${x.lieu ? `<div class="m">${esc(x.lieu)}</div>` : ''}${x.meteo ? (v => `<details class="metd" style="margin-top:4px"><summary class="m" style="cursor:pointer;list-style:none">Météo ${iconesMeteo(x.meteo.irm, [x.meteo.metar]).map(e => e[0]).join('')}${v.niv !== 'vert' ? ` <span style="color:${NIV[v.niv][2]};font-weight:600">${v.niv === 'rouge' ? '⛔' : '⚠'}</span>` : ''} ▸</summary>${tagsMeteo(x.meteo)}</details>`)(verdictMeteo(x.meteo.irm, [x.meteo.metar])) : ''}
         ${dr.map(d => { const V = x.vols.filter(v => v.drone === d), n = V.reduce((t, v) => t + (v.nb || 1), 0);
           return `<div class="bar" style="border-color:${couleurDr(d)}"><b>${esc(d)}</b> · ${n} vol${n > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}${V.some(v => v.crash) ? ' · 🔧' : ''}${V.some(v => v.attente) ? ' · ⏳' : ''}</div>`; }).join('')}</div>`; }).join('') || '<div class="m">Pas encore de séance. Charge tes listes depuis OneDrive (accueil → Mettre à jour mes listes).</div>'}`;
-  document.querySelectorAll('[data-se]').forEach(c => c.onclick = () => { S.seanceObj = SE[+c.dataset.se]; go('seance', { seance: SE[+c.dataset.se].date }); });
+  document.querySelectorAll('[data-se]').forEach(c => c.onclick = e => { if (e.target.closest('details')) return; S.seanceObj = SE[+c.dataset.se]; go('seance', { seance: SE[+c.dataset.se].date }); });
 }
 function pSeance() {
   const x = S.seanceObj; if (!x) return go('mesvols');
