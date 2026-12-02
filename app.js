@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 30;
+const VERSION_APP = 31;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -142,7 +142,7 @@ const tagsMeteo = M => !M ? '' : `${ligneIcones(M.irm, [M.metar], false)}<div st
 // ---------- aujourd'hui
 function pAccueil() {
   const L = D.listes(), LH = D.listesHangar() || {}, att = enAttente(), now = new Date(), auj = dateFr(now);
-  const VJ = D.vols().filter(v => v.date === auj);
+  const VJ = D.vols().filter(v => v.date === auj).sort((a, b) => (b.heure || '').localeCompare(a.heure || '') || (b.cree || '').localeCompare(a.cree || ''));   // version 31 : le plus récent en premier
   const B = ((L || {}).batteries || []).filter(b => !b.externe && etatBat(b).groupe !== 'reforme');
   const nb = k => B.filter(b => chargeBat(b).statut === k).length;
   const vieux = B.filter(b => { const c = chargeBat(b); return c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5; }).length;
@@ -186,18 +186,19 @@ const MOIS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 
 const jourLong = d => { const [j, m, a] = String(d || '').split('/').map(Number); if (!a) return d || ''; return `${d} ${jourDe(d)}.`; };   // version 28 : « 01/12/2026 Mar. » (Amir)
 const COULEURS_DR = ['#E8590C', '#378ADD', '#2F9E44', '#9C36B5', '#C2255C', '#0B7285'];
 const couleurDr = nom => { const L = (((D.listes() || {}).drones) || []).filter(d => !d.externe).map(d => d.nom), i = L.indexOf(nom); return i < 0 ? '#888780' : COULEURS_DR[i % COULEURS_DR.length]; };
+const pasEncoreDansListes = v => !(v.pilote || '').trim() && (!v.envoye || (v.cree || '') > majListes());   // pas encore compté par le Hangar
 function seancesTout() {   // séances du Hangar + vols encodés ici et pas encore envoyés (⏳)
   const L = D.listesHangar() || {}, S0 = JSON.parse(JSON.stringify(L.seances || [])), par = Object.fromEntries(S0.map(x => [x.date, x]));
-  for (const v of D.vols().filter(v => !v.envoye && !(v.pilote || '').trim())) {
+  for (const v of D.vols().filter(pasEncoreDansListes)) {   // version 31 : aussi les vols envoyés mais pas encore dans les listes du Hangar
     const x = par[v.date] || (par[v.date] = { date: v.date, duree_s: 0, nb: 0, lieu: v.lieu || '', vols: [] });
     if (!S0.includes(x)) S0.push(x);
-    x.vols.push({ drone: drone(v.drone_id).nom || v.drone_nom || '?', nom: '⏳ téléphone', heure: v.heure, duree_s: v.duree_s, batterie: v.batterie || '', lieu: v.lieu || '', attente: true, nb: 1 });
+    x.vols.push({ drone: drone(v.drone_id).nom || v.drone_nom || '?', nom: v.envoye ? '📤 envoyé au Hangar' : '⏳ téléphone', heure: v.heure, duree_s: v.duree_s, batterie: v.batterie || '', lieu: v.lieu || '', attente: true, nb: 1 });
     x.duree_s += v.duree_s || 0; x.nb += 1; if (!x.lieu && v.lieu) x.lieu = v.lieu;
   }
   return S0.sort((a, b) => cleD(b.date).localeCompare(cleD(a.date)));
 }
 function pMesVols() {
-  const L = D.listesHangar() || {}, C = L.carnet || {}, att = D.vols().filter(v => !v.envoye && !(v.pilote || '').trim());
+  const L = D.listesHangar() || {}, C = L.carnet || {}, att = D.vols().filter(pasEncoreDansListes);
   const plus = att.reduce((t, v) => t + (v.duree_s || 0), 0), now = new Date(), an = String(now.getFullYear()), mo = `${pad(now.getMonth() + 1)}/${an}`;
   const plusA = att.filter(v => (v.date || '').endsWith(an)).reduce((t, v) => t + v.duree_s, 0), plusM = att.filter(v => (v.date || '').endsWith(mo)).reduce((t, v) => t + v.duree_s, 0);
   const sec = (t, s_) => s_ != null ? s_ : (() => { const m = /(\d+)\s*h\s*(\d+)|(\d+):(\d+)|(\d+)\s*min/.exec(String(t || '')); return !m ? 0 : m[1] ? m[1] * 3600 + m[2] * 60 : m[3] ? m[3] * 3600 + m[4] * 60 : m[5] * 60; })();
