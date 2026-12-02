@@ -609,8 +609,12 @@ function pMesBats() {
     ${b.photo ? `<img class="av" src="${b.photo}" alt="">` : ''}<div><b>${esc(batNom(b))}</b><div class="m">${c.statut ? `${CHG[c.statut][0]} depuis ${depuis(c.date)}` : 'charge ?'} · ${c.cycles} cycle${c.cycles > 1 ? 's' : ''}${c.local ? ' ⏳' : ''}${e.groupe !== 'service' ? ` · <span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>` : ''}</div>
     ${vieux ? '<div class="m" style="color:#C2410C;font-weight:600">Chargée depuis plus de 3 jours : mets-la en stockage</div>' : ''}</div></div><span class="m">›</span></div>`; };
   const G = g => L.filter(b => etatBat(b).groupe === g);
-  $('#main').innerHTML = `${[['service', 'En service'], ['surveiller', 'À surveiller']].map(([g, t]) => G(g).length ? `<div class="lbl">${t} (${G(g).length})</div>${G(g).map(ligne).join('')}` : '').join('')}
-    ${G('reforme').length ? `<details><summary class="lbl" style="cursor:pointer">Réformées / hors vol (${G('reforme').length})</summary>${G('reforme').map(ligne).join('')}</details>` : ''}
+  // version 27 : rangées par statut de charge (Amir) : chargées d'abord, puis déchargées, stockage, sans statut ; défectueuses à part
+  const OK = G('service'), parSt = k => OK.filter(b => (chargeBat(b).statut || '') === k), DEF = [...G('surveiller'), ...G('reforme')];
+  const titre = (txt, col, n) => `<div class="lbl" style="font-size:15px;color:#1D2330;margin-top:18px"><span class="dot" style="background:${col}"></span><b>${txt}</b> <span class="m">(${n})</span></div>`;
+  $('#main').innerHTML = `${[['chargee', 'Chargées'], ['dechargee', 'Déchargées'], ['stockage', 'Stockage']].map(([k, t]) => parSt(k).length ? titre(t, CHG[k][1], parSt(k).length) + parSt(k).map(ligne).join('') : '').join('')}
+    ${parSt('').length ? titre('Statut pas encore noté', '#B4B2A9', parSt('').length) + parSt('').map(ligne).join('') : ''}
+    ${DEF.length ? `<details ${G('surveiller').length ? 'open' : ''}><summary class="lbl" style="cursor:pointer;font-size:15px;color:#A32D2D;margin-top:18px"><b>⚠ Défectueuses</b> <span class="m">(${DEF.length} : à surveiller, hors vol, réformées)</span></summary>${DEF.map(ligne).join('')}</details>` : ''}
     ${L.length ? '' : '<div class="m">Charge tes listes (accueil → Mettre à jour mes listes).</div>'}
     <button class="bt" id="ab">+ Ajouter une batterie</button>`;
   document.querySelectorAll('[data-fb]').forEach(c => c.onclick = () => go('fichebat', { batId: idDe(c.dataset.fb) }));
