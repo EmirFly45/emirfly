@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 28;
+const VERSION_APP = 29;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -54,7 +54,7 @@ const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || 
 let S = { page: 'accueil' };
 const RACINES = { accueil: 1, mesdrones: 1, mesbats: 1, mesvols: 1, plus: 1 };
 const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', spots: 'plus', nspot: 'plus', fichespot: 'plus', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus' };
-function go(p, extra) { Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
+function go(p, extra) { if (p !== 'fichebat') S.mesOk = null; Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
 document.querySelectorAll('#tabs [data-tab]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
 $('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'spots' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'plus' : S.page === 'demcam' ? 'demcams' : S.page === 'demcams' ? 'plus' : (S.onglet || 'accueil')); };
 
@@ -241,11 +241,13 @@ function pListes() {
 }
 
 // ---------- nouveau vol
-const RESSENTIS = ['Bien', 'Trop vif', 'Trop mou', 'Propwash', 'Oscillations', 'Moteurs chauds', 'Vibrations'];
+const RESSENTIS = ['Bien', 'Propwash', 'Oscillations', 'Moteurs chauds', 'Vibrations'];
+// version 29 : ressenti par axe (Amir) + où exactement
+const AXES_R = ['Roll', 'Pitch', 'Yaw', 'Gaz'], NIV_R = ['Trop mou', 'Bien', 'Trop vif'], OU_R = ['au centre du manche', 'manche à fond', 'au départ du mouvement', 'à l’arrêt (rebond)'];
 function brouillon() {
   if (!S.brouillon) { const maintenant = new Date(), dern = LS.get('dernier_choix', {});
     S.brouillon = LS.get('brouillon', null) || { uid: uid(), drone_id: dern.drone_id || null, battery_id: null, date: dateFr(maintenant), heure: heureFr(maintenant), duree_s: 0, heure_tapee: false,
-      lat: null, lon: null, precision_m: null, lieu: '', type: dern.type || 'Loisir', pilote: '', ressenti: [], ressenti_texte: '', note: '' }; }
+      lat: null, lon: null, precision_m: null, lieu: '', type: dern.type || 'Loisir', pilote: '', ressenti: [], ressenti_axes: {}, ressenti_ou: [], ressenti_texte: '', note: '' }; }
   return S.brouillon;
 }
 function sauveBrouillon() { LS.set('brouillon', S.brouillon); }
@@ -277,7 +279,11 @@ function pVol() {
     <div class="lbl">Date et heure</div><div class="row"><input id="dt" value="${esc(B.date)}"><input id="hr" value="${esc(B.heure)}"></div>
     <div class="lbl">Type</div><div class="chips">${['Loisir', 'Vol test', 'Mission pro', 'Formation'].map(t => `<button class="chip ${B.type === t ? 'on' : ''}" data-ty="${t}">${t}</button>`).join('')}</div>
     <div class="lbl">Pilote</div><input id="pi" placeholder="vide = moi" value="${esc(B.pilote)}">
-    <div class="lbl">Ressenti</div><div class="chips">${RESSENTIS.map(r => `<button class="chip ${B.ressenti.includes(r) ? 'on' : ''}" data-rs="${r}">${r}</button>`).join('')}</div>
+    <div class="lbl">Ressenti général</div><div class="chips">${RESSENTIS.map(r => `<button class="chip ${B.ressenti.includes(r) ? 'on' : ''}" data-rs="${r}">${r}</button>`).join('')}</div>
+    <div class="lbl">Par axe <span class="m">(touche seulement ce qui ne va pas)</span></div>
+    <div style="display:grid;grid-template-columns:52px 1fr 1fr 1fr;gap:6px;align-items:center">${AXES_R.map(a => `<b style="font-size:14px">${a}</b>${NIV_R.map(n => { const on = (B.ressenti_axes || {})[a] === n, c = n === 'Bien' ? ['#EAF3DE', '#27500A', '#3B6D11'] : n === 'Trop mou' ? ['#E6F1FB', '#0C447C', '#185FA5'] : ['#FCEBEB', '#791F1F', '#A32D2D'];
+      return `<button class="chip" data-rax="${a}" data-rn="${n}" style="padding:7px 2px;font-size:13px;text-align:center;${on ? `background:${c[0]};color:${c[1]};border-color:${c[2]};font-weight:600` : ''}">${n}</button>`; }).join('')}`).join('')}</div>
+    ${Object.values(B.ressenti_axes || {}).some(n => n !== 'Bien') ? `<div class="lbl">Où exactement ? <span class="m">(facultatif)</span></div><div class="chips">${OU_R.map(o => `<button class="chip ${(B.ressenti_ou || []).includes(o) ? 'on' : ''}" data-rou="${o}" style="font-size:14px">${o}</button>`).join('')}</div>` : ''}
     <textarea id="rt" placeholder="Ton ressenti avec tes mots (facultatif)" style="margin-top:8px">${esc(B.ressenti_texte)}</textarea>
     <div class="lbl">Note</div><textarea id="no" placeholder="facultatif">${esc(B.note)}</textarea>
     <button class="bt" id="ok">Enregistrer le vol</button><button class="bt s" id="crv">🔧 J’ai crashé pendant ce vol…</button><button class="bt s" id="an">Annuler ce vol</button>`;
@@ -295,6 +301,8 @@ function pVol() {
   $('#ndr').onclick = () => { lit(); go('ndrone', { retourVers: 'vol' }); };
   $('#nba').onclick = () => { lit(); go('nbat', { retourVers: 'vol' }); };
   document.querySelectorAll('[data-ty]').forEach(b => b.onclick = () => { lit(); B.type = b.dataset.ty; sauveBrouillon(); pVol(); });
+  document.querySelectorAll('[data-rax]').forEach(b => b.onclick = () => { lit(); const A_ = B.ressenti_axes = B.ressenti_axes || {}, a = b.dataset.rax, n = b.dataset.rn; if (A_[a] === n) delete A_[a]; else A_[a] = n; sauveBrouillon(); pVol(); });
+  document.querySelectorAll('[data-rou]').forEach(b => b.onclick = () => { lit(); const L = B.ressenti_ou = B.ressenti_ou || [], o = b.dataset.rou; B.ressenti_ou = L.includes(o) ? L.filter(x => x !== o) : [...L, o]; sauveBrouillon(); pVol(); });
   document.querySelectorAll('[data-rs]').forEach(b => b.onclick = () => { lit(); B.ressenti = B.ressenti.includes(b.dataset.rs) ? B.ressenti.filter(x => x !== b.dataset.rs) : [...B.ressenti, b.dataset.rs]; sauveBrouillon(); pVol(); });
 
   $('#gps').onclick = () => { lit(); prendrePosition(B); };
@@ -658,9 +666,9 @@ const num = v => parseFloat(String(v).replace(',', '.'));
 function blocMesures(b) {
   const n = nbCell(b) || 6, MS = [...D.nouv().mesures.filter(x => x.battery_id === b.id && !x.envoye).map(x => Object.assign({ ici: true }, x)), ...(b.mesures || [])].slice(0, 3);
   const champs = (k, ph) => `<div class="row" style="flex-wrap:wrap;gap:6px">${Array.from({ length: n }, (_, i) => `<input data-${k}="${i}" inputmode="decimal" placeholder="C${i + 1}${ph}" style="width:calc(33.3% - 4px);padding:9px 8px">`).join('')}</div>`;
-  return `<div class="cd" style="margin-top:12px"><b>Mesures au chargeur</b>
+  return `<div class="cd" style="margin-top:12px" id="mesz"><b>Mesures au chargeur</b>${S.mesOk === b.id ? '<div style="margin-top:6px;padding:9px 11px;border-radius:10px;background:#EAF3DE;color:#27500A;border:1px solid #3B6D11"><b>✓ Mesure enregistrée</b> · elle partira au Hangar au prochain envoi (⏳). Le formulaire est vidé pour une prochaine mesure.</div>' : ''}
     ${MS.length ? MS.map(x => { const ir = (x.ir || []).map(num).filter(v => !isNaN(v)), med = ir.length ? [...ir].sort((a, c) => a - c)[Math.floor(ir.length / 2)] : 0;
-      return `<div style="font-size:14px;margin-top:6px;border-top:1px solid #EEF0F3;padding-top:6px"><b>${esc(x.date)}</b>${x.ici ? ' ⏳' : ''}${ir.length ? ` · IR ${ir.map(v => v > med * 1.5 && v - med > 3 ? `<b style="color:#C92A2A">${String(v).replace('.', ',')}</b>` : String(v).replace('.', ',')).join(' / ')} mΩ` : ''}${x.mah ? ` · ${esc(x.mah)} mAh` : ''}${(x.repos || []).length ? ` · repos ${(x.repos || []).join(' / ')} V` : ''}${x.notes ? `<div class="m">${esc(x.notes)}</div>` : ''}</div>`; }).join('')
+      return `<div style="font-size:14px;margin-top:6px;border-top:1px solid #EEF0F3;padding-top:6px">${x.ici ? `<a data-msx="${esc(x.uid)}" style="float:right;color:#A32D2D;padding:0 4px;cursor:pointer" title="Retirer cette mesure (pas encore envoyée)">✕</a>` : ''}<b>${esc(x.date)}</b>${x.ici ? ' ⏳' : ''}${ir.length ? ` · IR ${ir.map(v => v > med * 1.5 && v - med > 3 ? `<b style="color:#C92A2A">${String(v).replace('.', ',')}</b>` : String(v).replace('.', ',')).join(' / ')} mΩ` : ''}${x.mah ? ` · ${esc(x.mah)} mAh` : ''}${(x.repos || []).length ? ` · repos ${(x.repos || []).join(' / ')} V` : ''}${x.notes ? `<div class="m">${esc(x.notes)}</div>` : ''}</div>`; }).join('')
       : '<div class="m">Pas encore de mesure.</div>'}
     <div class="lbl">IR de chaque cellule (mΩ)${nbCell(b) ? '' : ' · nombre de cellules inconnu : remplis celles que tu as'}</div>${champs('ir', '')}
     <div class="lbl">Tension au repos de chaque cellule (V) · facultatif</div>${champs('rv', '')}
@@ -672,12 +680,15 @@ function blocMesures(b) {
 function lierMesures(b) {
   const lis = k => [...document.querySelectorAll(`[data-${k}]`)].map(i => i.value.trim()).filter(Boolean);
   $('#msv').onclick = () => { const ir = lis('ir'), rv = lis('rv'), mah = $('#mah').value.trim(), notes = $('#mno').value.trim();
-    if (!ir.length && !rv.length && !mah) return toast('Remplis au moins une valeur');
-    const N = D.nouv(); N.mesures.push({ uid: uid(), battery_id: b.id, date: dateFr(new Date()), date_iso: new Date().toISOString(), ir, repos: rv, mah, notes, envoye: false }); LS.set('nouveaux', N);
+    if (!ir.length && !rv.length && !mah) return toast(S.mesOk === b.id ? 'Ta mesure est déjà enregistrée (voir en haut ✓)' : 'Remplis au moins une valeur');
+    const N = D.nouv(), cle = JSON.stringify([ir, rv, mah]);
+    if (N.mesures.some(x => x.battery_id === b.id && !x.envoye && x.date === dateFr(new Date()) && JSON.stringify([x.ir, x.repos, x.mah]) === cle)) { S.mesOk = b.id; toast('Cette mesure est déjà enregistrée'); return pFicheBat(); }
+    N.mesures.push({ uid: uid(), battery_id: b.id, date: dateFr(new Date()), date_iso: new Date().toISOString(), ir, repos: rv, mah, notes, envoye: false }); LS.set('nouveaux', N);
     const v = ir.map(num).filter(x => !isNaN(x)), med = v.length ? [...v].sort((a, c) => a - c)[Math.floor(v.length / 2)] : 0, fai = v.map((x, i) => x > med * 1.5 && x - med > 3 ? i + 1 : 0).filter(Boolean);
     const r = rv.map(num).filter(x => !isNaN(x)), ec = r.length > 1 ? Math.max(...r) - Math.min(...r) : 0;
     toast(fai.length ? `Mesure gardée · cellule ${fai.join(', ')} : IR bien plus haute que les autres, à surveiller` : ec > 0.05 ? `Mesure gardée · écart au repos ${ec.toFixed(2).replace('.', ',')} V : cellule faible ?` : 'Mesure gardée ⏳ (envoyée au prochain envoi)');
-    pFicheBat(); };
+    S.mesOk = b.id; pFicheBat(); setTimeout(() => { const z = $('#mesz'); if (z) z.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 50); };
+  document.querySelectorAll('[data-msx]').forEach(a => a.onclick = () => { const N = D.nouv(); N.mesures = N.mesures.filter(x => !(x.uid === a.dataset.msx && !x.envoye)); LS.set('nouveaux', N); S.mesOk = null; toast('Mesure retirée'); pFicheBat(); });
 }
 function pDeclasser() {
   const b = bat(S.batId); if (!b.id) return go('mesbats');
