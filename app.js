@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 29;
+const VERSION_APP = 30;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -102,10 +102,11 @@ const iconesLigne = l => { const t = String(l || '').split(' · ').slice(1).join
   const ciel = /cavok|dégagé/i.test(t) ? ['☀️', 'ciel dégagé'] : /couvert|nuageux/i.test(t) ? ['☁️', 'nuageux'] : /épars|quelques/i.test(t) ? ['⛅', 'quelques nuages'] : null;
   return [...(ciel && !autres.some(x => /pluie|averses|bruine|neige|orage|brouillard|brume/.test(x[1])) ? [ciel] : []), ...autres]; };
 // version 29 : une case par valeur, l'icône au-dessus (Amir)
-const caseM = (ic, val, lib) => `<div style="flex:1;min-width:64px;text-align:center;background:#F4F5F7;border-radius:10px;padding:6px 4px"><div style="font-size:22px;line-height:1.2">${ic}</div><div style="font-weight:700;font-size:15px;white-space:nowrap">${val}</div><div class="m" style="font-size:11px">${lib}</div></div>`;
+const caseM = (ic, val, lib) => `<div title="${lib}" style="flex:1 1 0;min-width:0;text-align:center;background:#F4F5F7;border-radius:8px;padding:4px 2px"><div style="font-size:18px;line-height:1.15">${ic}</div><div style="font-weight:700;font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${val}</div></div>`;
 const FLECHES = ['⬇️', '↙️', '⬅️', '↖️', '⬆️', '↗️', '➡️', '↘️'];   // d'où vient le vent -> vers où il souffle
-const casesMeteo = I => `<div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">${caseM('🌡️', degC(I.temp), 'température')}${caseM('🌬️', `${I.vent ?? '?'} km/h`, 'vent')}${I.rafales != null ? caseM('💨', `${I.rafales} km/h`, 'rafales') : ''}${I.dir != null ? caseM(FLECHES[Math.round(I.dir / 45) % 8], esc(dirTxt(I.dir)), 'direction') : ''}</div>`;
-const blocPrevision = T => !T || !(T.lignes || []).length ? '' : `<details style="margin-top:12px"><summary style="cursor:pointer;list-style:none;padding:8px 10px;border:1px solid #DDE1E7;border-radius:10px"><b>Prévision ${esc(T.nom || '')} (TAF)</b> <span style="font-size:18px">${[...new Set(T.lignes.flatMap(l => iconesLigne(l).map(x => x[0])))].slice(0, 5).join('')}</span> <span class="m">▸ ${T.lignes.length} créneaux</span></summary>${T.lignes.map(l => { const [h, ...r] = String(l).split(' · '), ic = iconesLigne(l);
+const casesMeteo = (I, metars) => { const ciel = iconesMeteo(I, metars || []).filter(x => !/vent|froid/.test(x[1]) && x[1]);   // temps qu'il fait : soleil, nuages, pluie, neige, orage, brouillard
+  return `<div class="row" style="gap:4px;margin-top:6px;flex-wrap:nowrap">${ciel.length ? caseM(ciel.map(x => x[0]).slice(0, 2).join(''), esc(({ 'ensoleillé': 'soleil', 'quelques nuages': 'nuages', 'couvert': 'couvert', 'brouillard': 'brouillard', 'brume': 'brume', 'averses': 'averses', 'bruine': 'bruine', 'pluie': 'pluie', 'neige': 'neige', 'orage': 'orage', 'grêle': 'grêle' })[ciel[0][1]] || ciel[0][1]), 'ciel') : ''}${caseM('🌡️', degC(I.temp), 'température')}${caseM('🌬️', `${I.vent ?? '?'} km/h`, 'vent')}${I.rafales != null ? caseM('💨', `${I.rafales} km/h`, 'rafales') : ''}${I.dir != null ? caseM(FLECHES[Math.round(I.dir / 45) % 8], esc(dirTxt(I.dir).replace(/^du |^d’/, '').replace('sud-ouest', 'SO').replace('sud-est', 'SE').replace('nord-ouest', 'NO').replace('nord-est', 'NE')), 'vent venant du ' + esc(dirTxt(I.dir))) : ''}</div>`; };
+const blocPrevision = T => !T || !(T.lignes || []).length ? '' : `<details style="margin-top:6px"><summary style="cursor:pointer;list-style:none;padding:6px 10px;border:1px solid #DDE1E7;border-radius:8px;white-space:nowrap;overflow:hidden"><b>Prévision ${esc(T.nom || '')}</b> <span style="font-size:18px">${[...new Set(T.lignes.flatMap(l => iconesLigne(l).map(x => x[0])))].slice(0, 5).join('')}</span> <span class="m">▸</span></summary>${T.lignes.map(l => { const [h, ...r] = String(l).split(' · '), ic = iconesLigne(l);
   return `<div style="display:flex;gap:8px;align-items:flex-start;margin-top:6px;font-size:14px"><span style="font-size:20px;min-width:52px">${ic.map(x => `<span title="${esc(x[1])}">${x[0]}</span>`).join('') || '·'}</span><div><b>${esc(h)}</b><div>${esc(cap(r.join(' · ')))}</div></div></div>`; }).join('')}</details>`;
 const ligneIcones = (I, metars, grand) => { const R = iconesMeteo(I, metars); return R.length ? `<div style="font-size:${grand ? 30 : 15}px;line-height:1.2;margin-top:${grand ? 6 : 2}px">${R.map(([e, t]) => `<span title="${esc(t)}" style="margin-right:${grand ? 8 : 3}px">${e}</span>`).join('')}${grand ? `<div class="m" style="font-size:13px">${esc(R.map(x => x[1]).filter(Boolean).join(' · '))}</div>` : ''}</div>` : ''; };
 // version 25 : verdict bien visible (demande d'Amir) : rouge = pas bon pour voler, orange = prudence, vert = bon
@@ -122,21 +123,19 @@ function verdictMeteo(I, metars) {
   if (I.temp != null && I.temp <= 3) O.push(`froid ${degC(I.temp)} : batteries moins fortes, garde-les au chaud`);
   return R.length ? { niv: 'rouge', raisons: [...R, ...O] } : O.length ? { niv: 'orange', raisons: O } : { niv: 'vert', raisons: [] };
 }
-const bandeauVerdict = v => { const [c, bg, tx, t] = NIV[v.niv]; return `<div style="margin-top:8px;padding:10px 12px;border-radius:10px;background:${bg};color:${tx};border:2px solid ${c}"><b style="font-size:17px">${t}</b>${v.raisons.length ? `<div style="font-size:14px;margin-top:2px">${esc(cap(v.raisons.join(', ')))}</div>` : ''}</div>`; };
+const bandeauVerdict = v => { const [c, bg, tx, t] = NIV[v.niv]; return `<div style="margin-top:6px;padding:6px 10px;border-radius:8px;background:${bg};color:${tx};border:1.5px solid ${c};font-size:14px"><b>${t}</b>${v.raisons.length ? ` · ${esc(v.raisons.map(x => x.split(' :')[0]).join(', '))}` : ''}</div>`; };
 function carteMeteo(M) {
   if (!M) return `<div class="cd"><b>Météo</b><div class="m">Pas encore de météo. Elle arrive avec tes listes : le Hangar la lit sur le site de l’IRM et des aéroports. Plus → Mettre à jour mes listes.</div></div>`;
   const I = M.irm || {}, age = (Date.now() / 1000 - (M.t || 0)) / 3600, V = verdictMeteo(M.irm, M.metar);
-  return `<div class="cd" style="border:2px solid ${NIV[V.niv][0]}"><div class="vol"><b>Météo</b><span class="m">lue par le Hangar le ${esc(M.maj || '?')}</span></div>
-    ${ligneIcones(M.irm, M.metar, true)}
+  return `<div class="cd" style="border:2px solid ${NIV[V.niv][0]}"><div class="vol"><b>Météo</b><span class="m" style="font-size:12px">${M.irm ? `IRM ${esc(M.station)}${M.irm_heure ? ' · ' + esc(M.irm_heure) : ''}` : 'lue le ' + esc(M.maj || '?')}</span></div>
     ${age > 3 ? `<div class="alerte">Météo d’il y a ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'} : regarde les prévisions de l’IRM avant de voler.</div>` : ''}
-    ${M.irm ? `<div style="margin-top:6px"><span class="tag t-irm">IRM · ${esc(M.station)}${M.irm_heure ? ' · ' + esc(M.irm_heure) : ''}</span></div>
-      ${casesMeteo(I)}` : ''}
+    ${M.irm ? casesMeteo(I, M.metar) : ''}
     ${bandeauVerdict(V)}
     ${S.metOuvert ? `${(M.metar || []).map(x => `<div style="margin-top:12px"><div class="vol"><b>${esc(x.nom)} (${esc(x.icao)}) · ${x.km} km</b>${catTag(x.cat)}</div><div style="font-size:15px">${esc(cap(x.texte))}</div><code>${esc(x.brut)}</code></div>`).join('')}
       ${M.taf && M.taf.brut ? `<div class="m" style="margin-top:10px">TAF brut</div><code>${esc(M.taf.brut)}</code>` : ''}
       <div class="m" style="margin-top:8px">METAR = relevé météo d’un aéroport, TAF = sa prévision. VFR = bonne visibilité, nuages hauts ; MVFR / IFR = nuages bas ou mauvaise visibilité.</div>` : ''}
     ${blocPrevision(M.taf)}
-    <div class="row"><button class="bt s" id="metb" style="flex:1;padding:10px;font-size:15px">${S.metOuvert ? 'Moins de détails' : 'METAR des aéroports ›'}</button><a class="bt s" href="https://www.meteo.be/fr/belgique" target="_blank" rel="noopener" style="flex:1;padding:10px;font-size:15px;text-align:center;text-decoration:none">Prévisions IRM ↗</a></div></div>`;
+    <div class="row"><button class="bt s" id="metb" style="flex:1;padding:7px;font-size:14px;margin-top:6px">${S.metOuvert ? 'Moins ▴' : 'METAR ▾'}</button><a class="bt s" href="https://www.meteo.be/fr/belgique" target="_blank" rel="noopener" style="flex:1;padding:7px;font-size:14px;text-align:center;text-decoration:none;margin-top:6px">IRM ↗</a></div></div>`;
 }
 const tagsMeteo = M => !M ? '' : `${ligneIcones(M.irm, [M.metar], false)}<div style="margin-top:3px">${(v => v.niv === 'vert' ? '' : `<span class="tag" style="background:${NIV[v.niv][1]};color:${NIV[v.niv][2]};border:1px solid ${NIV[v.niv][0]};font-weight:600">${v.niv === 'rouge' ? '⛔' : '⚠'} ${esc(v.raisons[0].split(' :')[0])}</span>`)(verdictMeteo(M.irm, [M.metar]))}${M.irm ? `<span class="tag t-irm">IRM ${esc(M.station || '')} · ${degC(M.irm.temp)} · vent ${M.irm.vent ?? '?'} km/h${M.irm.rafales != null ? ', rafales ' + M.irm.rafales : ''}</span>` : ''}${M.metar ? `<span class="tag ${M.metar.cat === 'VFR' ? 't-vfr' : 't-ifr'}">${esc(M.metar.icao)} · vent ${M.metar.vent_kmh} km/h${M.metar.cat ? ' · ' + esc(M.metar.cat) : ''}</span>` : ''}</div>`;
 
