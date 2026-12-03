@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 33;
+const VERSION_APP = 34;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -389,6 +389,10 @@ function prendrePosition(B) {
 }
 
 // ---------- nouveau drone / nouvelle batterie (créés au Hangar au prochain envoi ; id provisoire « n_… »)
+// version 34 : nom du pack en gras + numéro bien visible (pastille foncée), comme dans le Hangar
+const batNomSans = b => { const nm = [b.marque, b.modele].filter(Boolean).join(' ').replace(/\s*\b\d+\s*S\b/gi, '').replace(/\s*\b\d{3,5}\s*mAh\b/gi, '').replace(/\s*\b\d+(?:[.,]\d+)?\s*V\b/gi, '').replace(/\s{2,}/g, ' ').trim();
+  return [nm, b.capacite ? `${b.capacite} mAh` : 'capacité ?', b.cellules || ''].filter(Boolean).join(' · '); };
+const batTitre = (b, grand) => `<span class="nomb"${grand ? ' style="font-size:19px"' : ''}>${esc(batNomSans(b))}</span>${b.numero ? `<span class="numb">n° ${esc(b.numero)}</span>` : ''}`;
 const batNom = b => {   // « Tattu R-Line · 1400 mAh · 6S · n° 53 » (pas deux fois « 6S », capacité toujours affichée)
   const nm = [b.marque, b.modele].filter(Boolean).join(' ').replace(/\s*\b\d+\s*S\b/gi, '').replace(/\s*\b\d{3,5}\s*mAh\b/gi, '').replace(/\s*\b\d+(?:[.,]\d+)?\s*V\b/gi, '').replace(/\s{2,}/g, ' ').trim();
   return [nm, b.capacite ? `${b.capacite} mAh` : 'capacité ?', b.cellules || '', b.numero ? `n° ${b.numero}` : ''].filter(Boolean).join(' · ');
@@ -700,15 +704,17 @@ function pMesBats() {
   const ligne = b => { const e = etatBat(b), c = chargeBat(b), vieux = c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5;
     return `<div class="cd vol" data-fb="${b.id}" style="cursor:pointer;${e.groupe === 'reforme' ? 'opacity:.6' : ''}"><div class="row" style="gap:10px;align-items:flex-start">
     <a data-cs="${b.id}" style="padding:6px;margin:-4px 0 0 -6px" aria-label="Changer le statut de charge">${pointCharge(b, 18)}</a>
-    ${b.photo ? `<img class="av" src="${b.photo}" alt="">` : ''}<div><b>${esc(batNom(b))}</b><div class="m">${c.statut ? `${CHG[c.statut][0]} depuis ${depuis(c.date)}` : 'charge ?'} · ${c.cycles} cycle${c.cycles > 1 ? 's' : ''}${c.local ? ' ⏳' : ''}${e.groupe !== 'service' ? ` · <span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>` : ''}</div>
+    ${b.photo ? `<img class="av" src="${b.photo}" alt="">` : ''}<div><div>${batTitre(b)}</div><div class="m">${c.statut ? `${CHG[c.statut][0]} depuis ${depuis(c.date)}` : 'charge ?'} · ${c.cycles} cycle${c.cycles > 1 ? 's' : ''}${c.local ? ' ⏳' : ''}${e.groupe !== 'service' ? ` · <span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>` : ''}</div>
     ${vieux ? '<div class="m" style="color:#C2410C;font-weight:600">Chargée depuis plus de 3 jours : mets-la en stockage</div>' : ''}</div></div><span class="m">›</span></div>`; };
   const G = g => L.filter(b => etatBat(b).groupe === g);
   // version 27 : rangées par statut de charge (Amir) : chargées d'abord, puis déchargées, stockage, sans statut ; défectueuses à part
-  const OK = G('service'), parSt = k => OK.filter(b => (chargeBat(b).statut || '') === k), DEF = [...G('surveiller'), ...G('reforme')];
+  const OK = G('service'), parSt = k => OK.filter(b => (chargeBat(b).statut || '') === k), REF = G('reforme').filter(b => /Réform|gonfl/i.test(etatBat(b).etat || '')), DEF = [...G('surveiller'), ...G('reforme').filter(b => !REF.includes(b))];
+  const pli = (txt, col, L_, aide) => L_.length ? `<details style="margin-top:14px"><summary class="lbl" style="cursor:pointer;font-size:15px;color:${col}"><b>${txt}</b> <span class="m">(${L_.length}${aide ? ' · ' + aide : ''}) · touche pour ouvrir</span></summary>${L_.map(ligne).join('')}</details>` : '';
   const titre = (txt, col, n) => `<div class="lbl" style="font-size:15px;color:#1D2330;margin-top:18px"><span class="dot" style="background:${col}"></span><b>${txt}</b> <span class="m">(${n})</span></div>`;
   $('#main').innerHTML = `${[['chargee', 'Chargées'], ['dechargee', 'Déchargées'], ['stockage', 'Stockage']].map(([k, t]) => parSt(k).length ? titre(t, CHG[k][1], parSt(k).length) + parSt(k).map(ligne).join('') : '').join('')}
-    ${parSt('').length ? titre('Statut pas encore noté', '#B4B2A9', parSt('').length) + parSt('').map(ligne).join('') : ''}
-    ${DEF.length ? `<details ${G('surveiller').length ? 'open' : ''}><summary class="lbl" style="cursor:pointer;font-size:15px;color:#A32D2D;margin-top:18px"><b>⚠ Défectueuses</b> <span class="m">(${DEF.length} : à surveiller, hors vol, réformées)</span></summary>${DEF.map(ligne).join('')}</details>` : ''}
+    ${pli('○ Statut pas encore noté', '#1D2330', parSt(''), '')}
+    ${pli('⚠ Défectueuses', '#A32D2D', DEF, 'jamais proposées pour un vol')}
+    ${pli('Réformées', '#5F6472', REF, 'gonflées, recyclées')}
     ${L.length ? '' : '<div class="m">Charge tes listes (accueil → Mettre à jour mes listes).</div>'}
     <button class="bt" id="ab">+ Ajouter une batterie</button>`;
   document.querySelectorAll('[data-fb]').forEach(c => c.onclick = () => go('fichebat', { batId: idDe(c.dataset.fb) }));
@@ -722,21 +728,27 @@ function pFicheBat() {
   const e = etatBat(b), f2 = n => n == null ? '' : Number(n).toFixed(2).replace('.', ',');
   const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
   const hist = D.nouv().etats.filter(x => x.battery_id === b.id);
-  $('#main').innerHTML = `<div class="cd"><b style="font-size:18px">${esc(batNom(b))}</b><div style="margin-top:6px"><span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>${e.local ? ' <span class="m">⏳ changé sur le téléphone, pas encore envoyé</span>' : ''}</div>
-      <div id="bph" style="margin-top:10px;cursor:pointer">${b.photo ? `<img src="${b.photo}" data-g="${(b.photo_cles || [])[0] || 'g_b_' + b.id}" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px"><div class="m" style="text-align:center">Touche la photo pour la changer</div>` : '<div style="border:1px dashed #C9CED6;border-radius:12px;padding:18px;text-align:center;color:#5F6472">📷 Ajouter une photo de l’étiquette</div>'}</div></div>
+  const irD = (() => { const x = (b.mesures || [])[0]; const v = ((x || {}).ir || []).map(num).filter(y => !isNaN(y) && y > 0); return v.length ? Math.round(v.reduce((a, y) => a + y, 0) / v.length) : null; })();
+  $('#main').innerHTML = `<div class="cd"><div>${batTitre(b, true)}</div><div style="margin-top:8px"><span class="pill ${PILL_B[e.groupe]}">${esc(e.etat)}</span>${e.local ? ' <span class="m">⏳ changé sur le téléphone, pas encore envoyé</span>' : ''}</div>
+      <div class="row" style="gap:8px;margin-top:10px;text-align:center">
+        <div style="flex:1;background:#F4F5F7;border-radius:10px;padding:8px"><b style="font-size:18px">${b.creux != null ? f2(b.creux) + ' V' : '—'}</b><div class="m">dernier creux / cellule</div></div>
+        <div style="flex:1;background:#F4F5F7;border-radius:10px;padding:8px"><b style="font-size:18px">${irD != null ? irD + ' mΩ' : '—'}</b><div class="m">IR (dernière mesure)</div></div>
+        <div style="flex:1;background:#F4F5F7;border-radius:10px;padding:8px"><b style="font-size:18px">${b.nb_vols || 0}</b><div class="m">vols</div></div></div></div>
+    <details class="cd" id="binfo"><summary style="cursor:pointer"><b>▸ Infos du pack et photo</b></summary>
+      <div id="bph" style="margin-top:10px;cursor:pointer">${b.photo ? `<img src="${b.photo}" data-g="${(b.photo_cles || [])[0] || 'g_b_' + b.id}" style="width:100%;max-height:300px;object-fit:cover;border-radius:12px"><div class="m" style="text-align:center">Touche la photo pour la changer</div>` : '<div style="border:1px dashed #C9CED6;border-radius:12px;padding:18px;text-align:center;color:#5F6472">📷 Ajouter une photo de l’étiquette</div>'}</div>
+      <div class="row" style="margin-top:10px"><button class="bt s" id="edit" style="margin:0">✎ Modifier${b.modifie ? ' ⏳' : ''}</button><button class="bt s" id="dup" style="margin:0">⧉ Dupliquer</button></div>
+      <div style="margin-top:10px">${champ('Marque et modèle', [b.marque, b.modele].filter(Boolean).join(' '))}${champ('Capacité', b.capacite ? b.capacite + ' mAh' : 'à remplir')}${champ('Cellules', [b.cellules, b.chimie].filter(Boolean).join(' · '))}
+      ${champ('Décharge', b.decharge_c)}${champ('Prise', b.prise)}${champ('Achetée le', b.date_achat)}${champ('Drones', (b.drones_noms || []).join(', '))}
+      ${champ('Vols', b.nb_vols ? `${b.nb_vols} vol${b.nb_vols > 1 ? 's' : ''}${b.dernier ? ' · dernier ' + b.dernier : ''}${b.creux != null ? ' · creux ' + f2(b.creux) + ' V/cellule' : ''}` : 'pas encore de vol')}
+      ${b.notes ? `<div class="m">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(b.notes)}</div>` : ''}
+      ${hist.length ? `<div class="m">Sur le téléphone</div>${hist.map(x => `<div style="font-size:14px">${esc(x.date)} · ${esc(x.etat)}${(x.raisons || []).length ? ' : ' + esc(x.raisons.join(', ')) : ''}${x.note ? ' · ' + esc(x.note) : ''}${x.envoye ? '' : ' ⏳'}</div>`).join('')}` : ''}</div>
+      ${e.groupe === 'service' ? '<button class="bt" id="decl" style="background:#C92A2A">⚠ Elle n’est plus bonne…</button>' : '<button class="bt s" id="decl">⚠ Changer l’état…</button><button class="bt ok" id="remet">✓ Remettre en service</button>'}</details>
     ${(() => { const c = chargeBat(b), H = [...D.nouv().charges.filter(x => x.battery_id === b.id && (!x.envoye || x.date_iso > majListes())).map(x => Object.assign({ ici: !x.envoye }, x)), ...(b.charges || [])].sort((a, d) => (Date.parse(d.date_iso) || 0) - (Date.parse(a.date_iso) || 0)).slice(0, 6);
       return `<div class="cd"><div class="m">Statut de charge</div><div class="row" style="gap:6px;margin-top:6px">${Object.entries(CHG).map(([k, [t, col, bg, tx]]) => `<button class="chip" data-ch="${k}" style="flex:1;padding:12px 4px;background:${bg};color:${tx};font-weight:600;border:${c.statut === k ? '2px solid ' + col : '1px solid #DDE1E7'}">● ${t}</button>`).join('')}</div>
         <div class="m" style="margin-top:6px">${c.statut ? CHG[c.statut][0] + ' depuis ' + depuis(c.date) : 'Pas encore indiqué'}${c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5 ? ' · <b style="color:#C2410C">mets-la en stockage</b>' : ''}</div>
         <div style="margin-top:8px"><b style="font-size:20px">${c.cycles} cycle${c.cycles > 1 ? 's' : ''}</b> <span class="m">(+1 à chaque passage à « Chargée »)</span></div>
         ${H.length ? `<div class="m" style="margin-top:6px">${H.map(x => { const d = new Date(x.date_iso); return `${d.toLocaleDateString('fr-BE')} ${d.toTimeString().slice(0, 5)} · ${CHG[x.statut] ? CHG[x.statut][0].toLowerCase() : x.statut}${x.vol || /vol/.test(x.source || '') ? ' (après vol)' : ''}${x.cycle ? ' (+1 cycle)' : ''}${x.ici ? ' ⏳' : ''}`; }).join('<br>')}</div>` : ''}</div>`; })()}
-    <div class="row"><button class="bt s" id="edit" style="margin:0 0 10px">✎ Modifier${b.modifie ? ' ⏳' : ''}</button><button class="bt s" id="dup" style="margin:0 0 10px">⧉ Dupliquer</button></div>
-    <div class="cd">${champ('Marque et modèle', [b.marque, b.modele].filter(Boolean).join(' '))}${champ('Capacité', b.capacite ? b.capacite + ' mAh' : 'à remplir')}${champ('Cellules', [b.cellules, b.chimie].filter(Boolean).join(' · '))}
-      ${champ('Décharge', b.decharge_c)}${champ('Prise', b.prise)}${champ('Achetée le', b.date_achat)}${champ('Drones', (b.drones_noms || []).join(', '))}
-      ${champ('Vols', b.nb_vols ? `${b.nb_vols} vol${b.nb_vols > 1 ? 's' : ''}${b.dernier ? ' · dernier ' + b.dernier : ''}${b.creux != null ? ' · creux ' + f2(b.creux) + ' V/cellule' : ''}` : 'pas encore de vol')}
-      ${b.notes ? `<div class="m">Notes</div><div style="white-space:pre-wrap;font-size:14px">${esc(b.notes)}</div>` : ''}
-      ${hist.length ? `<div class="m">Sur le téléphone</div>${hist.map(x => `<div style="font-size:14px">${esc(x.date)} · ${esc(x.etat)}${(x.raisons || []).length ? ' : ' + esc(x.raisons.join(', ')) : ''}${x.note ? ' · ' + esc(x.note) : ''}${x.envoye ? '' : ' ⏳'}</div>`).join('')}` : ''}</div>
-    ${e.groupe === 'service' ? '<button class="bt" id="decl" style="background:#C92A2A">⚠ Elle n’est plus bonne…</button>' : '<button class="bt s" id="decl">⚠ Changer l’état…</button><button class="bt ok" id="remet">✓ Remettre en service</button>'}
-    ${blocMesures(b)}`;
+    <details class="cd" id="bmes" ${S.mesOk === b.id ? 'open' : ''}><summary style="cursor:pointer"><b>▸ Mesures au chargeur</b> <span class="m">${(b.mesures || []).length ? 'dernière le ' + esc(b.mesures[0].date) : 'aucune'}</span></summary>${blocMesures(b)}</details>`;
   lierMesures(b);
   $('#bph').onclick = () => go('editbat', { ed: null });
   $('#decl').onclick = () => go('declasser', { decl: null });
