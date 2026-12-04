@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 35;
+const VERSION_APP = 43;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -54,7 +54,7 @@ const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || 
 let S = { page: 'accueil' };
 const RACINES = { accueil: 1, mesdrones: 1, mesbats: 1, mesvols: 1, zones: 1, plus: 1 };
 const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', spots: 'zones', nspot: 'zones', fichespot: 'zones', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus' };
-function go(p, extra) { if (p !== 'fichebat') S.mesOk = null; Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
+function go(p, extra) { if (p !== 'fichebat') S.mesOk = null; if (p === 'zones' && S.page !== 'zones') S.zonesVisite = (S.zonesVisite || 0) + 1; Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
 document.querySelectorAll('#tabs [data-tab]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
 $('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' ? 'zones' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'zones' : S.page === 'demcam' ? 'demcams' : S.page === 'demcams' ? 'plus' : (S.onglet || 'accueil')); };
 
@@ -162,6 +162,77 @@ function verdictMeteo(I, metars) {
   return R.length ? { niv: 'rouge', raisons: [...R, ...O] } : O.length ? { niv: 'orange', raisons: O } : { niv: 'vert', raisons: [] };
 }
 const bandeauVerdict = v => { const [c, bg, tx, t] = NIV[v.niv]; return `<div style="margin-top:6px;padding:6px 10px;border-radius:8px;background:${bg};color:${tx};border:1.5px solid ${c};font-size:14px"><b>${t}</b>${v.raisons.length ? ` · ${esc(v.raisons.map(x => x.split(' :')[0]).join(', '))}` : ''}</div>`; };
+// ---------- version 38 : météo heure par heure (Open-Meteo, lu par le téléphone lui-même ; position = la station IRM de la carte Météo, jamais la position du téléphone)
+const STATIONS_IRM = { Gosselies: [50.4544, 4.4421], Uccle: [50.7969, 4.3579], Zaventem: [50.8964, 4.5268], Beauvechain: [50.7457, 4.7633], Ernage: [50.5819, 4.6892], 'Chièvres': [50.5722, 3.8314], Florennes: [50.2346, 4.6530], Bierset: [50.6453, 5.4587], Melle: [50.9803, 3.8160], Deurne: [51.1914, 4.4518], Zeebrugge: [51.3474, 3.2018], Middelkerke: [51.2003, 2.8873], Schaffen: [50.9970, 5.0620], Diepenbeek: [50.9155, 5.4503], 'Saint-Hubert': [50.0389, 5.4038], Dourbes: [50.0954, 4.5946], Spa: [50.4786, 5.9099], Elsenborn: [50.4824, 6.1813], Buzenol: [49.6204, 5.5872] };
+const WMO = c => c == null ? ['·', ''] : c === 0 ? ['☀️', 'ciel dégagé'] : c <= 2 ? ['⛅', 'quelques nuages'] : c === 3 ? ['☁️', 'couvert'] : c <= 48 ? ['🌫️', 'brouillard'] : c <= 57 ? ['🌦️', 'bruine'] : c <= 67 ? ['🌧️', c <= 61 ? 'pluie faible' : 'pluie'] : c <= 77 ? ['❄️', 'neige'] : c <= 82 ? ['🌧️', 'averses'] : c <= 86 ? ['🌨️', 'averses de neige'] : ['⛈️', 'orage'];
+function niveauHeure(h) {   // mêmes seuils que le verdict du jour : rouge = pas bon, orange = prudence
+  const c = h.code ?? 0;
+  if (h.raf >= 40 || h.vent >= 30 || c >= 95 || (c >= 63 && c <= 67) || (c >= 71 && c <= 77) || c >= 85 || c === 45 || c === 48 || c === 81 || c === 82) return 'rouge';
+  if (h.raf >= 25 || h.vent >= 20 || (c >= 51 && c <= 61) || c === 80 || h.mm >= 0.2 || h.prob >= 60 || (h.temp != null && h.temp <= 3)) return 'orange';
+  return 'vert'; }
+// v39 (choix d'Amir) : prévisions pour SA position, arrondie à 0,01° (~1 km) ; sans position : la station IRM
+function posMeteo() { if (S.metPos !== undefined || S.metPosEnCours || !navigator.geolocation) return; S.metPosEnCours = 1;
+  navigator.geolocation.getCurrentPosition(p => { S.metPos = { lat: Math.round(p.coords.latitude * 100) / 100, lon: Math.round(p.coords.longitude * 100) / 100 }; S.metPosEnCours = 0; if (S.page === 'accueil') pAccueil(); },
+    () => { S.metPos = null; S.metPosEnCours = 0; if (S.page === 'accueil') pAccueil(); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 600000 }); }
+function prevHeures(station) {
+  posMeteo();
+  const P = LS.get('prev_h', null), st0 = STATIONS_IRM[station] ? station : 'Gosselies', MP = S.metPos;
+  const st = MP ? `${MP.lat.toFixed(2)},${MP.lon.toFixed(2)}` : st0, [la, lo] = MP ? [MP.lat, MP.lon] : STATIONS_IRM[st0];
+  if (S.metPosEnCours && !(P && Date.now() - P.t < 12 * 3600e3)) return null;
+  if (P && P.station === st && Date.now() - P.t < 30 * 60e3) return P;
+  if (!S.prevEnCours && !S.metPosEnCours && navigator.onLine !== false) { S.prevEnCours = 1;
+    fetch(`https://api.open-meteo.com/v1/forecast?latitude=${la}&longitude=${lo}&hourly=temperature_2m,precipitation_probability,precipitation,weather_code,wind_speed_10m,wind_gusts_10m,wind_direction_10m&forecast_hours=24&timezone=Europe%2FBrussels&wind_speed_unit=kmh`)
+      .then(r => r.json()).then(J => { const H = J.hourly; if (!H || !H.time) throw 0;
+        LS.set('prev_h', { station: st, t: Date.now(), h: H.time.map((t, i) => ({ t, temp: H.temperature_2m[i], prob: H.precipitation_probability[i], mm: H.precipitation[i], code: H.weather_code[i], vent: Math.round(H.wind_speed_10m[i]), raf: Math.round(H.wind_gusts_10m[i]), dir: H.wind_direction_10m[i] })) });
+        S.prevEnCours = 0; if (S.page === 'accueil') pAccueil(); })
+      .catch(() => { S.prevEnCours = 0; }); }
+  return P && Date.now() - P.t < 12 * 3600e3 ? P : null; }
+const COUL_H = { vert: '#2F9E44', orange: '#E8590C', rouge: '#C92A2A' };
+function blocHeures(station) {
+  const P = prevHeures(station); if (!P) return `<div class="m" style="margin-top:8px">${S.prevEnCours ? 'Prévisions heure par heure : chargement…' : 'Prévisions heure par heure : il faut internet.'}</div>`;
+  const maintenant = Date.now() - 3600e3, H = P.h.filter(h => new Date(h.t).getTime() > maintenant).slice(0, 24); if (!H.length) return '';
+  const sel = Math.min(S.hSel || 0, H.length - 1), nomH = h => { const d = new Date(h.t); return d.getHours() === 0 ? ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'][d.getDay()] : pad(d.getHours()) + 'h'; };
+  const W = 54, w = H.length * W - 4, hh = 122, bas = hh - 16, mx = Math.max(30, ...H.map(h => h.raf + 5)), y = v => 34 + (bas - 46) * (1 - Math.min(v, mx) / mx), x = i => i * W + 25;
+  const ligne = k => H.map((h, i) => `${i ? 'L' : 'M'}${x(i)},${y(h[k])}`).join('');
+  const pl = H.findIndex(h => h.prob >= 50 || h.mm >= 0.1 || (h.code >= 51 && h.code < 95) || h.code >= 95);
+  const dans = pl < 0 ? null : Math.max(0, new Date(H[pl].t).getTime() - Date.now());
+  window._HV = { H, w, bas, y, x, nomH, sel };
+  const rmax = Math.max(...H.slice(0, 12).map(h => h.raf)), resume = `☂️ ${pl < 0 ? 'pas de pluie' : dans < 3600e3 ? 'pluie possible' : 'pluie vers ' + pad(new Date(H[pl].t).getHours()) + ' h'} · 💨 rafales max ${rmax} km/h (12 h)`;
+  S.hBas = `    <div class="m" style="display:flex;gap:10px;flex-wrap:wrap;font-size:12px"><span><span style="display:inline-block;width:14px;border-top:2px solid #1D2330;vertical-align:middle"></span> vent km/h (noir)</span><span><span style="display:inline-block;width:14px;border-top:2px dashed #E8590C;vertical-align:middle"></span> rafales (orange)</span><span><span style="display:inline-block;width:14px;border-top:2px dashed #C92A2A;vertical-align:middle"></span> limite 25</span></div>
+    <div class="m" style="font-size:12px">👆 Fais glisser le curseur bleu sur la courbe.</div>
+    <div class="m" style="margin-top:6px">☂️ ${pl < 0 ? 'Pas de pluie prévue dans les 24 h' : dans < 3600e3 ? 'Pluie possible maintenant' : `Risque de pluie dans ${Math.floor(dans / 3600e3)} h ${pad(Math.round(dans % 3600e3 / 60e3))} (vers ${pad(new Date(H[pl].t).getHours())} h)`}</div>
+    <div class="m" style="font-size:11px;margin-top:2px">Prévisions Open-Meteo (open-meteo.com) · ${/,/.test(P.station) ? 'pour ta position (à ~1 km près)' : 'près de la station IRM ' + esc(P.station) + ' (position du téléphone pas disponible)'}</div>`;   // v42 (Amir) : légende, pluie, source -> menu « Plus de météo »
+  return `<div style="margin-top:10px"><div class="vol"><b style="font-size:14px">🕒 Heure par heure</b><span class="m" style="font-size:12px">← glisse →</span></div>
+    <div id="hscr" style="overflow-x:auto;-webkit-overflow-scrolling:touch;padding:4px 0 6px"><div style="display:flex;gap:4px;width:max-content">${H.map((h, i) => { const ic = WMO(h.code), n = niveauHeure(h);
+      return `<div data-hh="${i}" class="hcase" style="flex:0 0 50px;text-align:center;border-radius:10px;padding:4px 1px;border-top:4px solid ${COUL_H[n]}"><b style="display:block;font-size:13px">${nomH(h)}</b><div class="hp" style="font-size:11px;font-weight:600;min-height:15px">${h.prob >= 20 ? h.prob + '%' : ''}</div><div style="font-size:19px;line-height:1.25">${ic[0]}</div><div style="font-weight:600">${Math.round(h.temp)}°</div></div>`; }).join('')}</div>
+    <svg id="hsvg" width="${w}" height="${hh}" viewBox="0 0 ${w} ${hh}" style="display:block;margin-top:4px;touch-action:none;user-select:none;-webkit-user-select:none"><rect x="0" y="18" width="${w}" height="${bas - 18}" rx="8" fill="#F7F8FA"/>
+      <line x1="0" x2="${w}" y1="${y(25)}" y2="${y(25)}" stroke="#C92A2A" stroke-dasharray="4 4" stroke-width="1.2"/><text x="4" y="${y(25) - 3}" font-size="10" fill="#C92A2A">25</text>
+      <path d="${ligne('raf')}" fill="none" stroke="#E8590C" stroke-width="2" stroke-dasharray="5 3"/><path d="${ligne('vent')}" fill="none" stroke="#1D2330" stroke-width="2.2"/>
+      ${H.map((h, i) => `<circle cx="${x(i)}" cy="${y(h.raf)}" r="2.4" fill="#E8590C"/><text x="${x(i)}" y="${y(h.raf) - 6}" font-size="10.5" font-weight="600" text-anchor="middle" fill="#E8590C">${h.raf}</text><circle cx="${x(i)}" cy="${y(h.vent)}" r="2.6" fill="#1D2330"/><text x="${x(i)}" y="${y(h.vent) + 14}" font-size="10.5" font-weight="600" text-anchor="middle" fill="#1D2330">${h.vent}</text><text x="${x(i)}" y="${hh - 3}" font-size="10.5" text-anchor="middle" fill="#5F6472">${nomH(h)}</text>`).join('')}
+      <line id="hcl" y1="18" y2="${bas}" stroke="#1C6FB8" stroke-width="2"/><circle id="hcc" r="5" fill="#fff" stroke="#1C6FB8" stroke-width="2.5"/><rect id="hcb" y="0" height="17" rx="8" fill="#1C6FB8"/><text id="hct" y="12" font-size="11" font-weight="600" text-anchor="middle" fill="#fff"></text></svg></div>
+    <div id="hdet" hidden></div><div class="m" style="font-size:11px">Open-Meteo · ${/,/.test(P.station) ? 'ta position (~1 km)' : 'station IRM ' + esc(P.station)}</div></div>`;
+}
+function curseurHeure(i) {   // met à jour le curseur, la case allumée et le détail, sans redessiner la page
+  const V = window._HV; if (!V || !$('#hsvg')) return; const h = V.H[i]; S.hSel = i;
+  const cx = V.x(i), t = `${V.nomH(h)} · vent ${h.vent} · raf. ${h.raf}`, bw = t.length * 5.9 + 12, bx = Math.max(0, Math.min(V.w - bw, cx - bw / 2));
+  $('#hcl').setAttribute('x1', cx); $('#hcl').setAttribute('x2', cx); $('#hcc').setAttribute('cx', cx); $('#hcc').setAttribute('cy', V.y(h.vent));
+  $('#hcb').setAttribute('x', bx); $('#hcb').setAttribute('width', bw); $('#hct').setAttribute('x', bx + bw / 2); $('#hct').textContent = t;
+  document.querySelectorAll('.hcase').forEach((c, k) => { const on = k === i; c.style.background = on ? '#1D2330' : '#F7F8FA'; c.style.color = on ? '#fff' : ''; c.querySelector('.hp').style.color = on ? '#9CC8F2' : '#1C6FB8'; });
+  const ic = WMO(h.code), n = niveauHeure(h), d = new Date(h.t);
+  $('#hdet').innerHTML = `<b>${d.getHours() === 0 ? '00h (' + V.nomH(h) + ')' : V.nomH(h)} · ${esc(ic[1])}</b>
+    <div class="vol"><span class="m">Pluie</span><span>${h.prob ?? 0} % · ${String(h.mm ?? 0).replace('.', ',')} mm</span></div><div class="vol"><span class="m">Vent</span><span>${h.vent} km/h, rafales ${h.raf} km/h${h.dir != null ? ' · ' + esc(dirTxt(h.dir) || '') : ''}</span></div>
+    <div class="vol"><span class="m">Pour voler</span><span style="color:${COUL_H[n]};font-weight:600">${n === 'vert' ? '✓ bon' : n === 'orange' ? '⚠ prudence' : '⛔ pas bon'}</span></div>`; }
+function lierHeures() {
+  const scr = $('#hscr'), V = window._HV; if (!scr || !V) return;
+  if (S.hScroll != null) scr.scrollLeft = S.hScroll; scr.onscroll = () => { S.hScroll = scr.scrollLeft; };
+  curseurHeure(V.sel);
+  scr.querySelectorAll('[data-hh]').forEach(c => c.onclick = () => curseurHeure(+c.dataset.hh));
+  const svg = $('#hsvg'), n = V.H.length, versI = e => { const r = svg.getBoundingClientRect(); return Math.max(0, Math.min(n - 1, Math.round((e.clientX - r.left - 25) / 54))); };
+  let tire = false;
+  svg.addEventListener('pointerdown', e => { tire = true; try { svg.setPointerCapture(e.pointerId); } catch (er) {} curseurHeure(versI(e)); });
+  svg.addEventListener('pointermove', e => { if (tire) curseurHeure(versI(e)); });
+  svg.addEventListener('pointerup', () => { tire = false; }); svg.addEventListener('pointercancel', () => { tire = false; });
+}
 function carteMeteo(M) {
   if (!M) return `<div class="cd"><b>Météo</b><div class="m">Pas encore de météo. Elle arrive avec tes listes : le Hangar la lit sur le site de l’IRM et des aéroports. Plus → Mettre à jour mes listes.</div></div>`;
   const I = M.irm || {}, age = (Date.now() / 1000 - (M.t || 0)) / 3600, V = verdictMeteo(M.irm, M.metar);
@@ -169,6 +240,7 @@ function carteMeteo(M) {
     ${age > 3 ? `<div class="alerte">Météo d’il y a ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'} : regarde les prévisions de l’IRM avant de voler.</div>` : ''}
     ${M.irm ? casesMeteo(I, M.metar) : ''}
     ${bandeauVerdict(V)}
+    ${blocHeures(M.station)}
     ${S.metOuvert ? `${(M.metar || []).map(x => `<div style="margin-top:12px"><div class="vol"><b>${esc(x.nom)} (${esc(x.icao)}) · ${x.km} km</b>${catTag(x.cat)}</div><div style="font-size:15px">${esc(cap(x.texte))}</div>${blocTraduction(x.brut)}</div>`).join('')}
       ${M.taf && M.taf.brut ? `<div class="m" style="margin-top:10px">Prévision (TAF) en code</div>${blocTraduction(M.taf.brut)}` : ''}
       <div class="m" style="margin-top:8px">METAR = relevé météo d’un aéroport, TAF = sa prévision. VFR = bonne visibilité, nuages hauts ; MVFR / IFR = nuages bas ou mauvaise visibilité.</div>` : ''}
@@ -187,8 +259,6 @@ function pAccueil() {
   $('#main').innerHTML = `<div class="m" style="text-transform:uppercase;letter-spacing:.5px;margin:0 2px 6px">${esc(now.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div>
     ${L ? '' : `<div class="cd"><b>Première fois ?</b><div class="m">Charge la liste de tes drones et batteries : le Hangar la dépose dans OneDrive (dossier « EmirFly Hangar », fichier « listes_telephone.json »).</div><button class="bt s" id="lst0">Charger mes listes</button></div>`}
     ${carteMeteo(LH.meteo)}
-    ${(() => { posZones(); const pr = spotLePlusProche(S.zonePos); if (!pr) return ''; const z = zoneDe(pr.x);
-      return `<div class="cd"><div class="vol"><b>🗺 Zone : ${esc(pr.x.nom)}</b>${pillZone(z)}</div><div class="m">${z ? `vérifié il y a ${joursDepuis(z.date)} jours${z.note ? ' · « ' + esc(z.note) + ' »' : ''}` : 'pas encore vérifié'}</div>${boutonsZone(pr.x, true)}<a class="lien" href="#" id="zvoir" style="display:block;margin-top:8px;font-size:14px">Voir le spot et noter ›</a></div>`; })()}
     ${att.length ? `<div class="cd" style="background:#FFF4E5;border-color:#F5D9B8"><b>⏳ ${att.length} élément${att.length > 1 ? 's' : ''} pas encore envoyé${att.length > 1 ? 's' : ''} au Hangar</b><button class="bt" id="env">Envoyer au Hangar</button></div>` : ''}
     ${B.length ? `<div class="cd" id="cbat" style="cursor:pointer"><div class="vol"><b>Mes batteries</b><span class="m">voir ›</span></div>
       <div class="row" style="justify-content:space-between;margin-top:8px;font-size:14px">${[['chargee', 'chargée'], ['dechargee', 'déchargée'], ['stockage', 'stockage']].map(([k, t]) => `<span><span class="dot" style="background:${CHG[k][1]}"></span>${nb(k)} ${t}${nb(k) > 1 && k !== 'stockage' ? 's' : ''}</span>`).join('')}</div>
@@ -206,9 +276,8 @@ function pAccueil() {
   $('#cr').onclick = () => go('crash', { crash: null });
   if ($('#cbat')) $('#cbat').onclick = () => go('mesbats');
   if ($('#metb')) $('#metb').onclick = () => { S.metOuvert = !S.metOuvert; pAccueil(); };
+  lierHeures();
   if ($('#lst0')) $('#lst0').onclick = () => go('listes');
-  lierBoutonsZone();
-  if ($('#zvoir')) $('#zvoir').onclick = e => { e.preventDefault(); const pr = spotLePlusProche(S.zonePos); if (pr) { S.spotObj = pr.x; go('fichespot', { spotNom: pr.x.nom }); } };
 }
 
 // ---------- plus
@@ -572,10 +641,12 @@ const boutonsZone = (x, peu) => `<div style="display:grid;grid-template-columns:
   ${peu ? `<a class="bt s" style="margin:0;padding:10px 6px;font-size:14px;text-align:center;text-decoration:none" href="${LIENS_ZONE.fly}" target="_blank" rel="noopener">✈️ SkeyDrone Fly<div class="m" style="font-size:11px">le jour du vol</div></a>` : ''}</div>`;
 function lierBoutonsZone() { document.querySelectorAll('[data-cpz]').forEach(a => a.addEventListener('click', () => { const t = a.dataset.cpz; if (!t) return;   // copie pendant le toucher (sinon iOS refuse), le lien s'ouvre quand même
   try { navigator.clipboard.writeText(t).then(() => toast('Coordonnées copiées : colle-les dans « Recherche » de la carte'), () => {}); } catch (e) {} })); }
-const posZones = () => { if (S.zonePos !== undefined || S.zonePosEnCours) return; S.zonePosEnCours = 1;
-  posRapide().then(p => { S.zonePos = p; S.zonePosEnCours = 0; if (['zones', 'accueil'].includes(S.page)) rendu(); }); };
+const posZones = force => { if ((S.zonePos !== undefined && !force) || S.zonePosEnCours) return; S.zonePosEnCours = 1;   // v37 : position fraîche (avec précision) à chaque ouverture de l'onglet
+  const fin = p => { S.zonePos = p; S.zonePosEnCours = 0; if (S.page === 'zones') rendu(); };
+  if (!navigator.geolocation) return fin(null);
+  navigator.geolocation.getCurrentPosition(p => fin({ lat: p.coords.latitude, lon: p.coords.longitude, precision: p.coords.accuracy, t: Date.now() }), () => fin(null), { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }); };
 function pZones() {
-  posZones();
+  if (S.page === 'zones' && S.zonesVu !== S.zonesVisite) { S.zonesVu = S.zonesVisite; posZones(true); } else posZones();
   const SP = spotsTout().map(x => ({ x, z: zoneDe(x) })), pr = spotLePlusProche(S.zonePos);
   const ligne = ({ x, z }) => `<div class="vol" data-zs="${esc(cleSpot(x))}" style="cursor:pointer;padding:9px 0;border-top:1px solid var(--line)"><div class="row" style="gap:10px;min-width:0"><span class="dot" style="background:${z && ZONE[z.statut] ? ZONE[z.statut][3] : '#C9CED6'};width:11px;height:11px;border-radius:50%;display:inline-block;flex:none"></span>
     <div style="min-width:0"><b>${esc(x.nom)}</b>${x.nouveau ? ' <span class="pill p-w">⏳</span>' : ''}<div class="m">${z ? `${z.note ? esc(z.note) + ' · ' : ''}vérifié il y a ${joursDepuis(z.date)} j` : (x.nb_vols ? `${x.nb_vols} vol${x.nb_vols > 1 ? 's' : ''}` : 'pas encore de vol')}</div></div></div>${pillZone(z, true)}</div>`;
@@ -586,6 +657,12 @@ function pZones() {
       <div class="vol" style="margin-top:3px"><b style="font-size:17px">${esc(x.nom)}</b>${pillZone(z)}</div>${z ? `<div class="m">Vérifié le ${esc(new Date(z.date).toLocaleDateString('fr-BE'))} (il y a ${joursDepuis(z.date)} jours)${z.note ? ' · « ' + esc(z.note) + ' »' : ''}</div>` : '<div class="m">Pas encore vérifié : touche la carte Droneguide puis note ce qu’elle dit.</div>'}
       ${boutonsZone(x)}<button class="bt s" data-zs="${esc(cleSpot(x))}" style="margin-top:8px">Noter ce que dit la carte ›</button></div>`; })(pr)
     : `<div class="cd"><b>Zones et autorisations</b><div class="m">${S.zonePos === undefined ? 'Recherche de ta position…' : 'Aucun de tes spots à moins de 5 km.'}</div>${boutonsZone(null)}</div>`}
+    ${(() => { const P = S.zonePos, c = P ? `${P.lat.toFixed(5)}, ${P.lon.toFixed(5)}` : '';   // v37 : le bouton « cible » de Droneguide ne marche pas sur l'iPhone d'Amir -> on colle la position dans « Recherche »
+      return `<div class="cd"><b>📍 Là où je suis maintenant</b><div class="m">Pour un endroit qui n’est pas encore un spot.</div>
+      ${P ? `<a class="bt" style="display:block;margin:10px 0 0;padding:12px;text-align:center;text-decoration:none" href="${LIENS_ZONE.dg}" target="_blank" rel="noopener" data-cpz="${c}">📍 Ma position → Droneguide<div style="font-size:12px;font-weight:400;opacity:.85">copie ta position et ouvre la carte</div></a>
+        <div class="m" style="margin-top:8px">Ta position : <span style="font:13px ui-monospace,Menlo,monospace">${c}</span> (± ${Math.round(P.precision || 0)} m) · <a class="lien" href="#" id="zref">↻ Mettre à jour</a><br>Sur la carte : touche « Recherche », colle, choisis le résultat → la pastille se met sur toi.</div>
+        <button class="bt s" id="zspot" style="margin-top:8px">➕ En faire un spot</button>`
+      : `<div class="m" style="margin-top:8px">${S.zonePosEnCours ? 'Recherche de ta position…' : 'Position introuvable : autorise la localisation pour l’app.'} <a class="lien" href="#" id="zref">↻ Réessayer</a></div>`}</div>`; })()}
     ${vieux.length ? `<div class="alerte">⏰ ${vieux.map(o => esc(o.x.nom)).join(', ')} : vérifié il y a plus de 30 jours → revérifie sur la carte.</div>` : ''}
     <div class="lbl">Mes spots</div>${grp('ok').length + grp('cond').length ? liste([...grp('ok'), ...grp('cond')]) : '<div class="m" style="margin:0 2px 10px">Aucun spot vérifié pour l’instant.</div>'}
     ${grp('non').length ? `<details class="cd"><summary style="cursor:pointer;font-weight:600">🔴 Interdits (${grp('non').length})</summary>${grp('non').map(ligne).join('')}</details>` : ''}
@@ -594,6 +671,8 @@ function pZones() {
     <div class="m" style="margin-top:10px">La carte Droneguide ne montre pas les zones temporaires : regarde aussi les NOTAM le jour du vol. Le statut, c’est toi qui le notes ; l’app ne lit pas la carte.</div>`;
   lierBoutonsZone();
   $('#ici').onclick = () => go('nspot', { nsp: null });
+  if ($('#zref')) $('#zref').onclick = e => { e.preventDefault(); posZones(true); pZones(); };
+  if ($('#zspot')) $('#zspot').onclick = () => { const P = S.zonePos; go('nspot', { nsp: { uid: uid(), nom: '', lat: P.lat, lon: P.lon, precision: P.precision, note: '', photos: [] } }); };
   document.querySelectorAll('[data-zs]').forEach(c => c.onclick = () => { const x = spotsTout().find(y => cleSpot(y) === c.dataset.zs); if (!x) return; S.spotObj = x; go('fichespot', { spotNom: x.nom }); });
 }
 function blocZoneSpot(x) {
