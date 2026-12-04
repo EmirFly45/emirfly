@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 43;
+const VERSION_APP = 44;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -161,7 +161,7 @@ function verdictMeteo(I, metars) {
   if (I.temp != null && I.temp <= 3) O.push(`froid ${degC(I.temp)} : batteries moins fortes, garde-les au chaud`);
   return R.length ? { niv: 'rouge', raisons: [...R, ...O] } : O.length ? { niv: 'orange', raisons: O } : { niv: 'vert', raisons: [] };
 }
-const bandeauVerdict = v => { const [c, bg, tx, t] = NIV[v.niv]; return `<div style="margin-top:6px;padding:6px 10px;border-radius:8px;background:${bg};color:${tx};border:1.5px solid ${c};font-size:14px"><b>${t}</b>${v.raisons.length ? ` · ${esc(v.raisons.map(x => x.split(' :')[0]).join(', '))}` : ''}</div>`; };
+const bandeauVerdict = v => { const [c, bg, tx, t] = NIV[v.niv]; return `<div style="margin-top:6px;padding:6px 10px;border-radius:8px;background:${bg};color:${tx};border:1.5px solid ${c};font-size:14px"><b>${t}</b>${v.raisons.length ? ` · ${esc(v.raisons.map(x => x.split(' :')[0]).join(', '))}` : ''}${v.source ? `<div style="font-size:12px;opacity:.85">${esc(v.source)}</div>` : ''}</div>`; };
 // ---------- version 38 : météo heure par heure (Open-Meteo, lu par le téléphone lui-même ; position = la station IRM de la carte Météo, jamais la position du téléphone)
 const STATIONS_IRM = { Gosselies: [50.4544, 4.4421], Uccle: [50.7969, 4.3579], Zaventem: [50.8964, 4.5268], Beauvechain: [50.7457, 4.7633], Ernage: [50.5819, 4.6892], 'Chièvres': [50.5722, 3.8314], Florennes: [50.2346, 4.6530], Bierset: [50.6453, 5.4587], Melle: [50.9803, 3.8160], Deurne: [51.1914, 4.4518], Zeebrugge: [51.3474, 3.2018], Middelkerke: [51.2003, 2.8873], Schaffen: [50.9970, 5.0620], Diepenbeek: [50.9155, 5.4503], 'Saint-Hubert': [50.0389, 5.4038], Dourbes: [50.0954, 4.5946], Spa: [50.4786, 5.9099], Elsenborn: [50.4824, 6.1813], Buzenol: [49.6204, 5.5872] };
 const WMO = c => c == null ? ['·', ''] : c === 0 ? ['☀️', 'ciel dégagé'] : c <= 2 ? ['⛅', 'quelques nuages'] : c === 3 ? ['☁️', 'couvert'] : c <= 48 ? ['🌫️', 'brouillard'] : c <= 57 ? ['🌦️', 'bruine'] : c <= 67 ? ['🌧️', c <= 61 ? 'pluie faible' : 'pluie'] : c <= 77 ? ['❄️', 'neige'] : c <= 82 ? ['🌧️', 'averses'] : c <= 86 ? ['🌨️', 'averses de neige'] : ['⛈️', 'orage'];
@@ -235,9 +235,18 @@ function lierHeures() {
 }
 function carteMeteo(M) {
   if (!M) return `<div class="cd"><b>Météo</b><div class="m">Pas encore de météo. Elle arrive avec tes listes : le Hangar la lit sur le site de l’IRM et des aéroports. Plus → Mettre à jour mes listes.</div></div>`;
-  const I = M.irm || {}, age = (Date.now() / 1000 - (M.t || 0)) / 3600, V = verdictMeteo(M.irm, M.metar);
+  const I = M.irm || {}, age = (Date.now() / 1000 - (M.t || 0)) / 3600;
+  // v44 : mesure IRM de plus de 3 h -> verdict d'après la prévision de l'heure actuelle (ligne du temps), source toujours dite
+  let V = verdictMeteo(M.irm, M.metar); const P = age > 3 ? prevHeures(M.station) : null;
+  const hNow = P ? P.h.find(h => new Date(h.t).getTime() > Date.now() - 3600e3) : null;
+  if (hNow) { const n = niveauHeure(hNow), ic = WMO(hNow.code), R = [];
+    if (hNow.raf >= 25) R.push(`rafales ${hNow.raf} km/h`); if (hNow.vent >= 20) R.push(`vent ${hNow.vent} km/h`);
+    if (n !== 'vert' && /pluie|bruine|averses|neige|orage|brouillard/.test(ic[1])) R.push(ic[1]); if (n !== 'vert' && !R.length && hNow.prob >= 60) R.push(`pluie ${hNow.prob} %`);
+    if (hNow.temp != null && hNow.temp <= 3) R.push(`froid ${degC(hNow.temp)}`);
+    V = { niv: n, raisons: n === 'vert' ? [] : R, source: `d’après la prévision de ${pad(new Date(hNow.t).getHours())} h (vent ${hNow.vent} km/h, rafales ${hNow.raf} km/h) · mesure IRM trop ancienne` }; }
+  else if (M.irm) V.source = `mesuré à ${M.station}${M.irm_heure ? ' à ' + M.irm_heure : ''}${age > 3 ? ` (il y a ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'})` : ''}`;
   return `<div class="cd" style="border:2px solid ${NIV[V.niv][0]}"><div class="vol"><b>Météo</b><span class="m" style="font-size:12px">${M.irm ? `IRM ${esc(M.station)}${M.irm_heure ? ' · ' + esc(M.irm_heure) : ''}` : 'lue le ' + esc(M.maj || '?')}</span></div>
-    ${age > 3 ? `<div class="alerte">Météo d’il y a ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'} : regarde les prévisions de l’IRM avant de voler.</div>` : ''}
+    ${age > 3 ? `<div class="alerte">Mesures IRM d’il y a ${age < 48 ? Math.round(age) + ' h' : Math.round(age / 24) + ' jours'}${hNow ? ' : le verdict utilise la prévision de l’heure.' : ' : regarde les prévisions avant de voler.'}</div>` : ''}
     ${M.irm ? casesMeteo(I, M.metar) : ''}
     ${bandeauVerdict(V)}
     ${blocHeures(M.station)}
