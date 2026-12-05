@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 48;
+const VERSION_APP = 49;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [], perdus: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -569,17 +569,22 @@ const terrainDe = d => (d && d.terrain || []).filter(x => !terrainCoche(d.id, x.
 const badgeTerrain = d => { const n = terrainDe(d).length; return n ? ` <span class="pill p-w">🎯 ${n}</span>` : ''; };
 function vueTerrain(d) {
   const T = d.terrain || [], av = T.filter(x => x.quand !== 'vol'), vo = T.filter(x => x.quand === 'vol');
-  const it = x => { const ok = terrainCoche(d.id, x.id);
-    return `<div class="cd" data-tf="${esc(x.id)}" style="cursor:pointer;${x.quand === 'vol' ? 'border-color:#E8590C;background:#FFF4E5;' : ''}${ok ? 'opacity:.55;' : ''}">
-      <div class="row" style="gap:10px;align-items:flex-start"><span style="font-size:22px;line-height:1">${ok ? '☑' : '☐'}</span><div style="flex:1"><b style="${ok ? 'text-decoration:line-through' : ''}">${esc(x.titre)}</b>
-      ${x.pourquoi ? `<div class="m">${esc(x.pourquoi)}</div>` : ''}${x.chemin ? `<div class="m" style="color:#C2410C">${esc(x.chemin)}</div>` : ''}<div class="m" style="font-size:11px">${esc(x.source || '')}${ok ? ' · fait ⏳ part au prochain envoi' : ''}</div></div></div></div>`; };
+  const TY = x => { const t = `${x.titre || ''} ${x.chemin || ''}`;   // version 49 (Amir) : une carte par tâche, bord de couleur selon le type, explication repliée
+    if (/batter|IR|pack|chargeur|cellule/i.test(t) && x.categorie !== 'Betaflight') return ['🔋', 'Batterie', '#E8890C'];
+    return ({ 'Betaflight': ['⚙', 'Réglage', '#1C7ED6'], 'Radio': ['📻', 'Radio', '#7C3AED'], 'Mécanique': ['🔧', 'Mécanique', '#8A4B0B'], 'Prochain vol': ['🛫', 'Vol test', '#2F9E44'], 'Contrôle': ['🔍', 'Contrôle', '#5F6472'] })[x.categorie] || ['•', x.categorie || 'À faire', '#98A2B3']; };
+  const SRC = s_ => /claude/i.test(s_ || '') ? '✦ Claude' : /moi/i.test(s_ || '') ? '👤 ajouté par toi' : s_ ? '🖥 ' + s_ : '';
+  const it = x => { const ok = terrainCoche(d.id, x.id), ty = TY(x);
+    return `<div class="cd" data-tf="${esc(x.id)}" style="cursor:pointer;border-left:5px solid ${ty[2]};${ok ? 'opacity:.55;' : ''}">
+      <div class="row" style="gap:10px;align-items:flex-start"><span style="font-size:22px;line-height:1">${ok ? '☑' : '☐'}</span><div style="flex:1"><div style="font-size:16.5px;font-weight:700;line-height:1.3;${ok ? 'text-decoration:line-through' : ''}">${esc(x.titre)}</div>
+      ${x.pourquoi ? `<details class="exd" style="margin-top:3px"><summary style="color:#1C6FB8;font-weight:600;font-size:13.5px">▸ Explication</summary><div style="font-size:14px;margin-top:3px"><b>Pourquoi :</b> ${esc(x.pourquoi)}</div></details>` : ''}
+      ${x.chemin ? `<div class="m" style="color:#C2410C;margin-top:3px">➜ ${esc(x.chemin)}</div>` : ''}<div class="m" style="margin-top:3px">${ty[0]} ${esc(ty[1])}${SRC(x.source) ? ' · ' + esc(SRC(x.source)) : ''}${ok ? ' · fait ⏳ part au prochain envoi' : ''}</div></div></div></div>`; };
   return `${!T.length ? '<div class="cd"><b>Rien à faire ni à tester pour ce drone.</b><div class="m">La liste vient de « À faire » du Hangar et de ta dernière blackbox (mets tes listes à jour après un import).</div></div>' : ''}
     ${av.length ? `<div class="lbl">🔧 Avant de partir (${av.filter(x => !terrainCoche(d.id, x.id)).length})</div>${av.map(it).join('')}` : ''}
     ${vo.length ? `<div class="lbl">🎯 À tester en vol (${vo.filter(x => !terrainCoche(d.id, x.id)).length})</div>${vo.map(it).join('')}` : ''}
     ${T.length ? '<div class="m" style="margin:8px 2px">Touche une ligne pour la cocher (re-touche pour annuler). Au prochain envoi, le Hangar la passe en « Fait ».</div>' : ''}`;
 }
 function lierTerrain(d, refaire) {
-  document.querySelectorAll('[data-tf]').forEach(c => c.onclick = () => {
+  document.querySelectorAll('[data-tf]').forEach(c => c.onclick = e => { if (e.target.closest('details')) return;
     const id = c.dataset.tf, x = (d.terrain || []).find(y => String(y.id) === id); if (!x) return;
     const N = D.nouv(); N.terrain = N.terrain || [];
     const k = N.terrain.findIndex(y => y.drone_id === d.id && y.item === id);
@@ -785,7 +790,11 @@ function pFicheSpot() {
   lierZoneSpot(x);
 }
 // 2.43 : FPV ou Mavic, types de vol propres à chacun, « Autre… » = drone / caméra d'un autre (champs libres)
-const TYPES = { FPV: ['Cinématique lent', 'Freestyle', 'Proxy / gaps', 'Long range', 'Suivi d’un sujet', 'Intérieur / bando'],
+// version 49 (Amir) : Où (Dehors / Dedans) + Allure (Lent / Moyen / Agressif) + UN style, avec une ligne d'explication
+const STYLES_FPV = [['🎬', 'Cinématique', 'plans fluides, paysage, lieu, bâtiment'], ['🚗', 'Suivi d’un sujet', 'voiture, vélo, moto, ski, bateau, personne'], ['🎯', 'Proxy', 'près des obstacles, gaps, arbres, bando'], ['🤸', 'Freestyle', 'flips, rolls, power loops, figures'],
+  ['🏡', 'Visite / one-shot', 'immobilier, magasin, intérieur sans coupe'], ['⛰', 'Long range / montagne', 'loin, plongées sur relief'], ['🏁', 'Racing / vitesse', 'course, portes, très rapide'], ['🎉', 'Événement', 'mariage, fête, groupe de personnes']];
+const OU_CAM = ['Dehors', 'Dedans'], ALLURES = ['Lent', 'Moyen', 'Agressif'];
+const TYPES = { FPV: STYLES_FPV.map(x => x[1]),
   Mavic: ['Plans ciné lents', 'Orbite / suivi (ActiveTrack)', 'Vue du dessus', 'Hyperlapse / timelapse', 'Photo / panorama', 'Vertical réseaux'] };
 // version 16 : la lumière est lue par Claude sur la photo ; « But de la vidéo » = choix (plusieurs possibles) + texte libre
 const BUTS = { 'Où' : ['Reel Insta / TikTok (9:16)', 'YouTube (16:9)', 'Vidéo pour un client', 'Souvenir / perso'],
@@ -810,7 +819,8 @@ function pCamera() {
   const choisis = T.drs.map(id => id === 'autre' ? { id: 'autre', nom: T.drone_libre || 'Autre drone' } : drone(id));
   for (const d of choisis) if (!T.cams[d.id]) T.cams[d.id] = d.id === 'autre' ? 'autre' : camDefaut(d);
   const aFPV = choisis.some(d => d.id === 'autre' || !estMavic(d)), aMav = choisis.some(d => d.id !== 'autre' && estMavic(d));
-  if (aFPV && !TYPES.FPV.includes(T.styles.FPV)) T.styles.FPV = TYPES.FPV[1];
+  if (aFPV && !TYPES.FPV.includes(T.styles.FPV)) T.styles.FPV = TYPES.FPV[0];
+  if (!OU_CAM.includes(T.ou)) T.ou = 'Dehors'; if (!ALLURES.includes(T.allure)) T.allure = 'Lent';
   if (aMav && !TYPES.Mavic.includes(T.styles.Mavic)) T.styles.Mavic = TYPES.Mavic[0];
   const SP = spotsTout(), ch = (k, v, on, lib) => `<button class="chip ${on ? 'on' : ''}" data-${k}="${esc(v)}">${on && k === 'dr' ? '✓ ' : ''}${esc(lib || v)}</button>`, nbD = DEMS.get().length, att = DEMS.get().filter(x => !x.texte).length;
   $('#main').innerHTML = `${nbD ? `<div class="cd vol" id="hist" style="cursor:pointer"><span>🕘 Mes demandes caméra (${nbD})${att ? ` · <span class="pill p-w">${att} réponse${att > 1 ? 's' : ''} à coller</span>` : ''}</span><span class="m">›</span></div>` : ''}
@@ -822,7 +832,11 @@ function pCamera() {
     ${choisis.length ? `<div class="lbl">Caméra de chaque drone</div>${choisis.map(d => { const mav = d.id !== 'autre' && estMavic(d), cams = camerasTout();
       return `<div class="bar" style="border-color:${couleurDr(d.nom)};margin-bottom:8px"><b>${esc(d.nom)}</b>${mav ? '<div class="m">caméra intégrée</div>' : `<div class="chips" style="margin-top:4px">${cams.map(c => `<button class="chip ${T.cams[d.id] === c.nom ? 'on' : ''}" data-cmd="${esc(d.id)}" data-cmv="${esc(c.nom)}" style="padding:5px 10px;font-size:14px">${esc(c.nom)}</button>`).join('')}<button class="chip ${T.cams[d.id] === 'autre' ? 'on' : ''}" data-cmd="${esc(d.id)}" data-cmv="autre" style="padding:5px 10px;font-size:14px">Autre…</button></div>`}</div>`; }).join('')}
       ${Object.values(T.cams).includes('autre') ? `<input id="cml" placeholder="Autre caméra : modèle (ex. Insta360 Go 3S)" value="${esc(T.cam_libre)}"><input id="cmi" placeholder="Ce que tu sais : ND, profil… (facultatif)" value="${esc(T.cam_infos)}" style="margin-top:8px">` : ''}` : ''}
-    ${aFPV ? `<div class="lbl">Type de vol FPV</div><div class="chips">${TYPES.FPV.map(x => ch('sf', x, T.styles.FPV === x)).join('')}</div>` : ''}
+    <div class="lbl">Où</div><div class="seg">${OU_CAM.map(x => `<button class="${T.ou === x ? 'on' : ''}" data-ou="${x}">${x === 'Dehors' ? '🌳' : '🏠'} ${x}</button>`).join('')}</div>
+    <div class="lbl">Allure</div><div class="seg">${ALLURES.map(x => `<button class="${T.allure === x ? 'on' : ''}" data-al="${x}">${({ Lent: '🐢', Moyen: '🚶', Agressif: '⚡' })[x]} ${x}</button>`).join('')}</div>
+    ${aFPV ? (() => { const b = x => `<button class="sty ${T.styles.FPV === x[1] ? 'on' : ''}" data-sf="${esc(x[1])}"><span class="e">${x[0]}</span><span><b>${esc(x[1])}</b><span class="d">${esc(x[2])}</span></span></button>`, aut = STYLES_FPV.slice(4).some(x => x[1] === T.styles.FPV);
+      return `<div class="lbl">Style FPV <span class="m">(un seul)</span></div>${STYLES_FPV.slice(0, 4).map(b).join('')}<details ${aut ? 'open' : ''}><summary class="m" style="margin:4px 0 6px">▸ Autres styles</summary>${STYLES_FPV.slice(4).map(b).join('')}</details>`; })() : ''}
+    <div class="cd" style="background:#FFF4EC;border:1px solid #F6C9A8;margin-top:8px;font-size:14px">Ce que Claude lira : <b>${esc([T.ou, T.allure, aFPV ? T.styles.FPV : '', aMav ? T.styles.Mavic : ''].filter(Boolean).join(' · ').toLowerCase())}</b></div>
     ${aMav ? `<div class="lbl">Type de vol Mavic</div><div class="chips">${TYPES.Mavic.map(x => ch('sm', x, T.styles.Mavic === x)).join('')}</div>` : ''}
     <div class="lbl">But de la vidéo <span class="m">(touche tout ce qui va)</span></div>${Object.entries(BUTS).map(([g, L_]) => `<div class="m" style="margin:6px 0 4px">${g}</div><div class="chips">${L_.map(x => ch('bu', x, (T.buts || []).includes(x))).join('')}</div>`).join('')}
     <textarea id="bt" placeholder="Autre chose à dire (facultatif) : ex. ambiance sombre, je veux suivre la voiture, éviter le flou…" style="margin-top:8px">${esc(T.but_texte || '')}</textarea>
@@ -836,6 +850,8 @@ function pCamera() {
   document.querySelectorAll('[data-dr]').forEach(b => b.onclick = () => { lit(); const id = b.dataset.dr === 'autre' ? 'autre' : idDe(b.dataset.dr); T.drs = T.drs.includes(id) ? T.drs.filter(x => x !== id) : [...T.drs, id]; pCamera(); });
   document.querySelectorAll('[data-cmd]').forEach(b => b.onclick = () => { lit(); const k = b.dataset.cmd === 'autre' ? 'autre' : idDe(b.dataset.cmd); T.cams[k] = b.dataset.cmv; pCamera(); });
   document.querySelectorAll('[data-sf]').forEach(b => b.onclick = () => { lit(); T.styles.FPV = b.dataset.sf; pCamera(); });
+  document.querySelectorAll('[data-ou]').forEach(b => b.onclick = () => { lit(); T.ou = b.dataset.ou; pCamera(); });
+  document.querySelectorAll('[data-al]').forEach(b => b.onclick = () => { lit(); T.allure = b.dataset.al; pCamera(); });
   document.querySelectorAll('[data-sm]').forEach(b => b.onclick = () => { lit(); T.styles.Mavic = b.dataset.sm; pCamera(); });
   document.querySelectorAll('[data-bu]').forEach(b => b.onclick = () => { lit(); const v = b.dataset.bu, B = T.buts || [];
     const grp = Object.values(BUTS).find(L_ => L_.includes(v)), unique = grp === BUTS['Couleur'];   // Log ou couleur directe : un seul des deux
@@ -853,11 +869,12 @@ function pCamera() {
     const now = new Date(), pos = T.lat != null ? ` (position ${T.lat.toFixed(5)}, ${T.lon.toFixed(5)})` : '';
     T.question = `Réglages caméra pour un spot${T.spot ? ' : ' + T.spot : ''}${pos}, le ${dateFr(now)} à ${heureFr(now)}. Photo du spot jointe.\n`
       + `Matériel :\n${DR.map(x => `- ${x.nom}${x.autre ? ' (pas à moi)' : ''} : ${x.genre === 'Mavic' ? 'drone stabilisé, caméra intégrée' : 'FPV, caméra ' + x.camera + (x.cam_autre ? ' (pas à moi)' : '')}${x.infos ? ' (' + x.infos + ')' : ''}`).join('\n')}\n`
-      + `${aFPV ? `Type de vol FPV : ${T.styles.FPV.toLowerCase()}.\n` : ''}${aMav ? `Type de vol Mavic : ${T.styles.Mavic.toLowerCase()}.\n` : ''}`
+      + `Où : ${T.ou === 'Dedans' ? 'dedans (intérieur)' : 'dehors (extérieur)'}. Allure : ${T.allure.toLowerCase()}.\n`
+      + `${aFPV ? `Style FPV : ${T.styles.FPV.toLowerCase()} (${(STYLES_FPV.find(x => x[1] === T.styles.FPV) || [, , ''])[2]}).\n` : ''}${aMav ? `Type de vol Mavic : ${T.styles.Mavic.toLowerCase()}.\n` : ''}`
       + `${(T.buts || []).length ? 'But de la vidéo : ' + T.buts.join(', ').toLowerCase() + '.\n' : ''}${T.but_texte ? 'Précisions : ' + T.but_texte + '\n' : ''}`
       + `Lis la lumière sur la photo, l'heure et la position (soleil, contre-jour). Fais une partie par drone et caméra, avec : ${[...new Set(DR.map(x => x.genre))].map(g => `${g} → ${CONSEILS[g]}`).join(' ; ')}. Réponds en français simple.`;
     LS.set('dernier_choix', { drones: T.drs.filter(x => x !== 'autre') });
-    const dem = { uid: T.uid, iso: now.toISOString(), date: dateFr(now), heure: heureFr(now), spot: T.spot, lat: T.lat ?? null, lon: T.lon ?? null, drones: DR, styles: Object.assign({}, aFPV ? { FPV: T.styles.FPV } : {}, aMav ? { Mavic: T.styles.Mavic } : {}),
+    const dem = { uid: T.uid, iso: now.toISOString(), date: dateFr(now), heure: heureFr(now), spot: T.spot, lat: T.lat ?? null, lon: T.lon ?? null, drones: DR, styles: Object.assign({}, aFPV ? { FPV: T.styles.FPV } : {}, aMav ? { Mavic: T.styles.Mavic } : {}), ou: T.ou, allure: T.allure,
       buts: T.buts || [], but_texte: T.but_texte, question: T.question, photo_cle: T.photos[0] ? T.photos[0].cle : null, mini: T.photos[0] ? T.photos[0].mini : null, texte: '', envoye: false };
     DEMS.set([dem, ...DEMS.get().filter(x => x.uid !== dem.uid)]);   // gardée tout de suite, même sans réponse
     let fichier = null; if (dem.photo_cle) { const bl = await media.get(dem.photo_cle); if (bl) fichier = new File([bl], 'spot.jpg', { type: 'image/jpeg' }); }
