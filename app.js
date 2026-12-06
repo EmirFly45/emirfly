@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 49;
+const VERSION_APP = 50;
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [], perdus: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -314,7 +314,7 @@ function seancesTout() {   // séances du Hangar + vols encodés ici et pas enco
     const x = par[v.date] || (par[v.date] = { date: v.date, duree_s: 0, nb: 0, lieu: v.lieu || '', vols: [] });
     if (!S0.includes(x)) S0.push(x);
     x.vols.push({ drone: drone(v.drone_id).nom || v.drone_nom || '?', nom: v.envoye ? '📤 envoyé au Hangar' : '⏳ téléphone', heure: v.heure, duree_s: v.duree_s, batterie: v.batterie || '', lieu: v.lieu || '', attente: true, nb: 1,
-      uid: v.envoye ? null : v.uid, drone_id: v.drone_id, battery_id: v.battery_id, type: v.type || '', note: v.note || '', date: v.date });
+      uid: v.uid, envoye: !!v.envoye, drone_id: v.drone_id, battery_id: v.battery_id, type: v.type || '', note: v.note || '', date: v.date });
     x.duree_s += v.duree_s || 0; x.nb += 1; if (!x.lieu && v.lieu) x.lieu = v.lieu;
   }
   return S0.sort((a, b) => cleD(b.date).localeCompare(cleD(a.date)));
@@ -342,7 +342,7 @@ function pMesVols() {
   document.querySelectorAll('[data-se]').forEach(c => c.onclick = e => { if (e.target.closest('details')) return; S.seanceObj = SE[+c.dataset.se]; go('seance', { seance: SE[+c.dataset.se].date }); });
 }
 // version 48 (Amir) : ✎ Modifier ce vol depuis le carnet (vol du Hangar : envoyé au prochain envoi ; vol pas encore envoyé : changé ici)
-const volModifie = v => v.id && D.nouv().modifs.some(m => m.genre === 'vol' && m.id === v.id && !m.envoye);
+const volModifie = v => D.nouv().modifs.some(m => m.genre === 'vol' && !m.envoye && ((v.id && m.id === v.id) || (v.uid && m.tel_uid === v.uid)));
 function pSeance() {
   const x = S.seanceObj; if (!x) return go('mesvols');
   setTimeout(() => document.querySelectorAll('[data-ev]').forEach(b => b.onclick = () => { const k = b.dataset.ev, v = x.vols.find(y => (y.id ? 'h' + y.id : 'u' + y.uid) === k); if (v) go('editvol', { evol: v, ev: null }); }), 0);
@@ -352,7 +352,7 @@ function pSeance() {
       ${x.meteo.metar ? `<div style="margin-top:6px"><span class="tag ${x.meteo.metar.cat === 'VFR' ? 't-vfr' : 't-ifr'}">${esc(x.meteo.metar.nom)} (${esc(x.meteo.metar.icao)})${x.meteo.metar.cat ? ' · ' + esc(x.meteo.metar.cat) : ''}</span> ${esc(cap(x.meteo.metar.texte))}${blocTraduction(x.meteo.metar.brut)}</div>` : ''}</div>` : ''}
     ${dr.map((d, k) => { const V = x.vols.filter(v => v.drone === d), col = couleurDr(d), dd = ((D.listes() || {}).drones || []).find(y => y.nom === d) || {};   // version 19 : nom du drone bien visible
       return `<div class="row" style="gap:10px;margin:18px 0 8px">${avatar(dd, '🚁').replace('margin:-4px 6px -4px -6px', 'margin:0').replace(/26px/g, '34px')}<div><div style="font-size:19px;font-weight:700">${esc(d)}</div><div class="m">${V.length} vol${V.length > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}</div></div></div>
-      ${V.map(v => `<div class="cd" style="border-left:5px solid ${col}"><div class="vol"><span>${esc(v.heure)} · ${esc(v.nom)}${v.armements > 1 ? ` · <span class="m">${v.armements} armements, même batterie</span>` : ""}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? ' · pas encore envoyé ⏳' : ''}</div>${v.id || v.uid ? `<button class="edit-top" style="margin-top:8px" data-ev="${esc(v.id ? 'h' + v.id : 'u' + v.uid)}">✎ Modifier ce vol${volModifie(v) ? ' ⏳' : ''}</button>` : ''}</div>`).join('')}`; }).join('')}`;
+      ${V.map(v => `<div class="cd" style="border-left:5px solid ${col}"><div class="vol"><span>${esc(v.heure)} · ${esc(v.nom)}${v.armements > 1 ? ` · <span class="m">${v.armements} armements, même batterie</span>` : ""}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? (v.envoye ? ' · envoyé, le Hangar ne l’a pas encore renvoyé' : ' · pas encore envoyé ⏳') : ''}</div>${v.id || v.uid ? `<button class="edit-top" style="margin-top:8px" data-ev="${esc(v.id ? 'h' + v.id : 'u' + v.uid)}">✎ Modifier ce vol${volModifie(v) ? ' ⏳' : ''}</button>` : ''}</div>`).join('')}`; }).join('')}`;
 }
 
 // ---------- listes (drones, batteries, spots) venues du Hangar
@@ -1041,7 +1041,7 @@ function pEditVol() {
     <div class="lbl">Type</div><select id="e_type">${['Loisir', 'Vol test', 'Entraînement', 'Pro', 'Tournage'].concat(T.type && !['Loisir', 'Vol test', 'Entraînement', 'Pro', 'Tournage'].includes(T.type) ? [T.type] : []).map(t => `<option ${t === T.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     <div class="lbl">Note</div><textarea id="e_note">${esc(T.note)}</textarea>
     <button class="bt" id="ok">Enregistrer</button><button class="bt s" id="an">Annuler</button><button class="bt s" id="sup" style="color:#C92A2A;border-color:#F1C0C0">🗑 Supprimer ce vol</button>
-    <div class="m" style="margin-top:8px">${v.uid ? 'Vol pas encore envoyé : changé tout de suite sur le téléphone.' : 'Vol déjà dans le Hangar : la modification part au prochain « Envoyer au Hangar » (⏳).'}</div>`;
+    <div class="m" style="margin-top:8px">${v.uid && !v.envoye ? 'Vol pas encore envoyé : changé tout de suite sur le téléphone.' : 'Vol déjà dans le Hangar : la modification part au prochain « Envoyer au Hangar » (⏳).'}</div>`;
   const lit = () => { T.date = $('#e_date').value.trim(); T.heure = $('#e_heure').value.trim(); T.drone_id = $('#e_dr').value; T.battery_id = $('#e_bat').value; if (!log) { T.min = $('#e_min').value; T.sec = $('#e_sec').value; }
     T.lieu = $('#e_lieu').value.trim(); T.type = $('#e_type').value; T.note = $('#e_note').value.trim(); };
   const idv = x => x === '' || x == null ? null : (/^\d+$/.test(String(x)) ? +x : x);
@@ -1053,12 +1053,14 @@ function pEditVol() {
     const nv = { date: T.date, heure: T.heure, drone_id: idv(T.drone_id), battery_id: idv(T.battery_id), duree_s: dur, lieu: T.lieu, type: T.type, note: T.note };
     const ch = {}; for (const [k, x_] of Object.entries(nv)) if (String(x_ ?? '') !== String(v[k] ?? '')) ch[k] = x_;
     if (!Object.keys(ch).length) { S.ev = null; return go('seance'); }
-    if (v.uid) { const V = D.vols(), y = V.find(z => z.uid === v.uid); if (y) { Object.assign(y, ch); if (ch.drone_id) y.drone_nom = drone(ch.drone_id).nom || y.drone_nom; if ('battery_id' in ch) y.batterie = ch.battery_id ? batNom(bat(ch.battery_id)) : ''; LS.set('vols', V); } }
+    if (v.uid) { const V = D.vols(), y = V.find(z => z.uid === v.uid); if (y) { Object.assign(y, ch); if (ch.drone_id) y.drone_nom = drone(ch.drone_id).nom || y.drone_nom; if ('battery_id' in ch) y.batterie = ch.battery_id ? batNom(bat(ch.battery_id)) : ''; LS.set('vols', V); }
+      if (v.envoye) { const N = D.nouv(); N.modifs = N.modifs.filter(m => !(m.genre === 'vol' && m.tel_uid === v.uid && !m.envoye)); N.modifs.push({ uid: uid(), genre: 'vol', id: null, tel_uid: v.uid, champs: ch, date_iso: new Date().toISOString(), envoye: false }); LS.set('nouveaux', N); } }   // version 50 : déjà envoyé -> le Hangar le retrouve par son uid
     else { const N = D.nouv(); N.modifs = N.modifs.filter(m => !(m.genre === 'vol' && m.id === v.id && !m.envoye)); N.modifs.push({ uid: uid(), genre: 'vol', id: v.id, champs: ch, date_iso: new Date().toISOString(), envoye: false }); LS.set('nouveaux', N); }
     Object.assign(v, ch); if (ch.drone_id) v.drone = drone(ch.drone_id).nom || v.drone; if ('battery_id' in ch) v.batterie = ch.battery_id ? batNom(bat(ch.battery_id)) : '';
-    S.ev = null; toast(v.uid ? 'Vol modifié' : 'Vol modifié : envoyé au Hangar au prochain envoi'); go('seance'); };
+    S.ev = null; toast(v.uid && !v.envoye ? 'Vol modifié' : 'Vol modifié : envoyé au Hangar au prochain envoi'); go('seance'); };
   $('#sup').onclick = () => { if (!confirm('Supprimer ce vol de ton carnet ? (le fichier de log, s’il existe, n’est jamais effacé)')) return;
-    if (v.uid) LS.set('vols', D.vols().filter(z => z.uid !== v.uid));
+    if (v.uid) { LS.set('vols', D.vols().filter(z => z.uid !== v.uid));
+      if (v.envoye) { const N = D.nouv(); N.modifs.push({ uid: uid(), genre: 'vol', id: null, tel_uid: v.uid, champs: { supprimer: true }, date_iso: new Date().toISOString(), envoye: false }); LS.set('nouveaux', N); } }
     else { const N = D.nouv(); N.modifs = N.modifs.filter(m => !(m.genre === 'vol' && m.id === v.id && !m.envoye)); N.modifs.push({ uid: uid(), genre: 'vol', id: v.id, champs: { supprimer: true }, date_iso: new Date().toISOString(), envoye: false }); LS.set('nouveaux', N); }
     S.seanceObj.vols = S.seanceObj.vols.filter(z => z !== v); S.ev = null; toast(v.uid ? 'Vol supprimé' : 'Suppression envoyée au Hangar au prochain envoi'); go('seance'); };
 }
