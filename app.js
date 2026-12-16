@@ -20,7 +20,8 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 50;
+const VERSION_APP = 55;
+const ETAT = "Vol d'État", etoile = v => v.type === ETAT ? '<span style="color:#E0A100" aria-label="Vol d’État">★</span> ' : '';   // version 51
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [], perdus: [] });
 const D = { listesHangar: () => LS.get('listes', null), vols: () => LS.get('vols', []), entr: () => LS.get('entretiens', []), nouv: () => Object.assign(NOUV0(), LS.get('nouveaux', {})),
@@ -53,7 +54,7 @@ const camerasTout = () => ((D.listes() || {}).cameras) || [{ id: 'c1', nom: 'DJI
 const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || {};
 let S = { page: 'accueil' };
 const RACINES = { accueil: 1, mesdrones: 1, mesbats: 1, mesvols: 1, zones: 1, plus: 1 };
-const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', editvol: 'mesvols', spots: 'zones', nspot: 'zones', fichespot: 'zones', perdu: 'zones', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus' };
+const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', editvol: 'mesvols', carnetpdf: 'mesvols', spots: 'zones', nspot: 'zones', fichespot: 'zones', perdu: 'zones', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus' };
 function go(p, extra) { if (p !== 'fichebat') S.mesOk = null; if (p === 'zones' && S.page !== 'zones') S.zonesVisite = (S.zonesVisite || 0) + 1; Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
 document.querySelectorAll('#tabs [data-tab]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
 $('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'editvol' ? 'seance' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' || S.page === 'perdu' ? 'zones' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'zones' : S.page === 'demcam' ? 'demcams' : S.page === 'demcams' ? 'plus' : (S.onglet || 'accueil')); };
@@ -67,8 +68,8 @@ function rendu() {
   $('#retour').style.display = RACINES[S.page] ? 'none' : '';
   const ong = RACINES[S.page] ? S.page : (ONGLET_DE[S.page] || S.onglet || 'accueil');
   document.querySelectorAll('#tabs [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === ong));
-  $('#titre').textContent = { accueil: 'Aujourd’hui', plus: 'Plus', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Carnet', zones: 'Zones et autorisations', perdu: 'Retrouver mon drone', seance: S.seance ? jourLong(S.seance) : 'Séance', mesdrones: 'Drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone', dupbat: 'Dupliquer la batterie', editvol: 'Modifier le vol', demcams: 'Mes demandes caméra', demcam: 'Demande caméra' }[S.page] || 'EmirFly Hangar';
-  ({ accueil: pAccueil, plus: pPlus, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance,
+  $('#titre').textContent = { accueil: 'Aujourd’hui', plus: 'Plus', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Carnet', carnetpdf: 'Carnet de vol en PDF', zones: 'Zones et autorisations', perdu: 'Retrouver mon drone', seance: S.seance ? jourLong(S.seance) : 'Séance', mesdrones: 'Drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone', dupbat: 'Dupliquer la batterie', editvol: 'Modifier le vol', demcams: 'Mes demandes caméra', demcam: 'Demande caméra' }[S.page] || 'EmirFly Hangar';
+  ({ accueil: pAccueil, plus: pPlus, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance, carnetpdf: pCarnetPDF,
      mesdrones: pMesDrones, fiche: pFicheDrone, spots: pZones, zones: pZones, perdu: pPerdu, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser, editbat: pEditBat, editdrone: pEditDrone, dupbat: pDupBat, editvol: pEditVol, demcams: pDemCams, demcam: pDemCam })[S.page]();
 }
 
@@ -328,6 +329,7 @@ function pMesVols() {
   const SE = seancesTout();
   const agL = (Date.now() - new Date(majListes() || 0).getTime()) / 864e5;   // version 30 : rappel de mise a jour des listes (le telephone ne lit pas OneDrive tout seul)
   $('#main').innerHTML = `<div class="cd vol" id="majl" style="cursor:pointer;padding:8px 12px;${agL > 1 ? 'background:#FFF4E5;border-color:#F5D9B8' : ''}"><span style="font-size:14px">${L.maj ? `Listes du Hangar du <b>${esc(L.maj)}</b>` : 'Listes du Hangar pas encore chargées'}${agL > 1 ? ' · <b style="color:#8A4B0B">vieilles</b>' : ''}</span><span class="m">↻ Mettre à jour</span></div>
+  <button class="bt s" id="cpdf" style="margin:0 0 10px">📄 Carnet de vol en PDF</button>
   <div class="row" style="gap:8px">${[['Total', hm((C.total_s || 0) + plus), `${(C.nb || 0) + att.length} vols`], [an, hm((memeAn ? sec(C.annee, C.annee_s) : 0) + plusA), `${(memeAn ? C.nb_annee || 0 : 0) + att.filter(v => (v.date || '').endsWith(an)).length} vols`],
       [['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'][now.getMonth()], hm((memeMois ? sec(C.mois, C.mois_s) : 0) + plusM), `${(memeMois ? C.nb_mois || 0 : 0) + att.filter(v => (v.date || '').endsWith(mo)).length} vols`]]
       .map(([t, v, n]) => `<div class="cd" style="flex:1;text-align:center;margin:0"><div class="m">${esc(t)}</div><b style="font-size:20px">${esc(v)}</b><div class="m">${esc(n.replace(/^([01]) vols$/, '$1 vol'))}</div></div>`).join('')}</div>
@@ -337,9 +339,50 @@ function pMesVols() {
       return `${titreMois}<div class="cd" data-se="${i}" style="cursor:pointer"><div class="vol"><b style="font-size:17px">${esc(jourLong(x.date))}</b><b>${esc(minS(x.duree_s))}</b></div>
         ${x.lieu ? `<div class="m">${esc(x.lieu)}</div>` : ''}${x.meteo ? (v => `<details class="metd" style="margin-top:4px"><summary class="m" style="cursor:pointer;list-style:none">Météo ${iconesMeteo(x.meteo.irm, [x.meteo.metar]).map(e => e[0]).join('')}${v.niv !== 'vert' ? ` <span style="display:inline-block;background:${NIV[v.niv][1]};color:${NIV[v.niv][2]};border:1px solid ${NIV[v.niv][0]};border-radius:6px;padding:1px 7px;font-size:12px;font-weight:600">${v.niv === 'rouge' ? '⛔' : '⚠'} ${esc(cap(v.raisons[0].split(' :')[0]))}${v.raisons.length > 1 ? ` +${v.raisons.length - 1}` : ''}</span>` : ''} ▸</summary>${tagsMeteo(x.meteo)}</details>`)(verdictMeteo(x.meteo.irm, [x.meteo.metar])) : ''}
         ${dr.map(d => { const V = x.vols.filter(v => v.drone === d), n = V.reduce((t, v) => t + (v.nb || 1), 0);
-          return `<div class="bar" style="border-color:${couleurDr(d)}"><b>${esc(d)}</b> · ${n} vol${n > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}${V.some(v => v.crash) ? ' · 🔧' : ''}${V.some(v => v.attente) ? ' · ⏳' : ''}</div>`; }).join('')}</div>`; }).join('') || '<div class="m">Pas encore de séance. Charge tes listes depuis OneDrive (accueil → Mettre à jour mes listes).</div>'}`;
-  $('#majl').onclick = () => go('listes');
+          return `<div class="bar" style="border-color:${couleurDr(d)}">${etoile(V.find(v => v.type === ETAT) || {})}<b>${esc(d)}</b> · ${n} vol${n > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}${V.some(v => v.crash) ? ' · 🔧' : ''}${V.some(v => v.attente) ? ' · ⏳' : ''}</div>`; }).join('')}</div>`; }).join('') || '<div class="m">Pas encore de séance. Charge tes listes depuis OneDrive (accueil → Mettre à jour mes listes).</div>'}`;
+  $('#majl').onclick = () => go('listes'); $('#cpdf').onclick = () => go('carnetpdf');
   document.querySelectorAll('[data-se]').forEach(c => c.onclick = e => { if (e.target.closest('details')) return; S.seanceObj = SE[+c.dataset.se]; go('seance', { seance: SE[+c.dataset.se].date }); });
+}
+// version 52 (Amir) : carnet de vol officiel en PDF (heures GMT, vols du même drone à moins de 15 min fusionnés, sans note / pilote / batterie)
+function lignesCarnetGMT() {
+  const L = D.listesHangar() || {}, R = (L.carnet_gmt || []).slice();
+  for (const v of D.vols().filter(pasEncoreDansListes)) {   // vols notés ici, pas encore dans le Hangar : heure du téléphone -> GMT
+    const [j, m, a] = String(v.date || '').split('/').map(Number); if (!a || !v.duree_s) continue;
+    const [hh, mi] = String(v.heure || '').split(':').map(Number), ok = !isNaN(hh) && !isNaN(mi);
+    const u = new Date(a, m - 1, j, ok ? hh : 12, ok ? mi : 0);
+    const iso = u.toISOString(), nom = drone(v.drone_id).nom || v.drone_nom || 'Drone non noté';
+    R.push({ d: ok ? iso.slice(0, 10) : `${a}-${pad(m)}-${pad(j)}`, h: ok ? iso.slice(11, 16) : '', s: v.duree_s, dr: nom, dk: v.drone_id ? 'd' + v.drone_id : '', l: v.lieu || '',
+      g: v.lat != null ? `${(+v.lat).toFixed(5)}, ${(+v.lon).toFixed(5)}` : '', t: v.type || '', n: 1 });
+  }
+  return R;
+}
+function pCarnetPDF() {
+  const L = D.listesHangar() || {}, T = S.cpdf = S.cpdf || { per: 'tout', du: '', au: '', dr: '', etat: false }, R = lignesCarnetGMT(), an = String(new Date().getFullYear());
+  const drs = [...new Set(R.map(x => x.dr))].sort();
+  const choisis = () => { const lim = new Date(Date.now() - 365 * 864e5).toISOString().slice(0, 10);
+    return R.filter(x => (T.per === 'tout' || (T.per === 'an' && x.d.startsWith(an)) || (T.per === '12m' && x.d >= lim) || (T.per === 'dates' && (!T.du || x.d >= T.du) && (!T.au || x.d <= T.au)))
+      && (!T.dr || x.dr === T.dr) && (!T.etat || x.t === ETAT)); };
+  const tout = T.per === 'tout' && !T.dr && !T.etat, V = choisis(), J = CarnetPDF.regrouper(V), nb = J.reduce((t, j) => t + j.nb, 0), tot = J.reduce((t, j) => t + j.s, 0) + (tout ? L.papier_s || 0 : 0);
+  const chip = (k, v, t) => `<button class="bt ${T[k] === v ? '' : 's'}" data-k="${k}" data-v="${esc(String(v))}" style="width:auto;display:inline-block;padding:8px 12px;margin:3px 4px 3px 0">${esc(t)}</button>`;
+  $('#main').innerHTML = `${!R.length ? '<div class="cd" style="background:#FFF4E5">Charge d’abord tes listes du Hangar (Carnet → ↻ Mettre à jour).</div>' : ''}
+    <div class="lbl">Période</div><div>${chip('per', 'tout', 'Tout')}${chip('per', 'an', an)}${chip('per', '12m', '12 derniers mois')}${chip('per', 'dates', 'Dates…')}</div>
+    ${T.per === 'dates' ? `<div class="row" style="gap:8px"><label style="flex:1">Du <input type="date" id="du" value="${esc(T.du)}"></label><label style="flex:1">Au <input type="date" id="au" value="${esc(T.au)}"></label></div>` : ''}
+    <div class="lbl">Drones</div><select id="dr"><option value="">Tous les drones</option>${drs.map(d => `<option ${d === T.dr ? 'selected' : ''}>${esc(d)}</option>`).join('')}</select>
+    <div class="lbl">Vols</div><div>${chip('etat', false, 'Tous')}${chip('etat', true, '★ Vols d’État seulement')}</div>
+    <div class="cd" style="margin-top:12px"><b>${nb} vol${nb > 1 ? 's' : ''} · ${esc(CarnetPDF.hmTxt(tot))}</b> sur ${J.length} jour${J.length > 1 ? 's' : ''}
+      <div class="m">Heures en GMT · vols du même drone à moins de 15 min = un seul vol · sans notes, pilote ni batterie.${L.maj ? ` Listes du Hangar du ${esc(L.maj)}.` : ''}</div></div>
+    <button class="bt" id="mk" ${V.length ? '' : 'disabled'}>📄 Créer le PDF</button>
+    <div class="m" style="margin-top:6px">Puis Mail, WhatsApp, Enregistrer dans Fichiers ou Imprimer.</div>`;
+  document.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const k = b.dataset.k; T[k] = k === 'etat' ? b.dataset.v === 'true' : b.dataset.v; pCarnetPDF(); });
+  if ($('#du')) { $('#du').onchange = e => { T.du = e.target.value; pCarnetPDF(); }; $('#au').onchange = e => { T.au = e.target.value; pCarnetPDF(); }; }
+  $('#dr').onchange = e => { T.dr = e.target.value; pCarnetPDF(); };
+  $('#mk').onclick = async () => {
+    const filtre = [T.per === 'an' ? `Année ${an}` : T.per === '12m' ? '12 derniers mois' : T.per === 'dates' ? `Du ${T.du || '…'} au ${T.au || '…'}` : '', T.dr ? `Drone : ${T.dr}` : '', T.etat ? 'Vols d’État seulement' : ''].filter(Boolean).join(' · ');
+    const r = CarnetPDF.pdf(V, { pilote: L.pilote_nom || '', exporte: `Exporté le ${dateFr(new Date())}`, papier_s: tout ? L.papier_s || 0 : 0, filtre });
+    const nom = CarnetPDF.nomFichier(), f = new File([r.octets], nom, { type: 'application/pdf' });
+    try { if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: 'Carnet de vol' }); return; } } catch (e) { if (e && e.name === 'AbortError') return; }
+    const u = URL.createObjectURL(f), a = document.createElement('a'); a.href = u; a.download = nom; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 60000);
+  };
 }
 // version 48 (Amir) : ✎ Modifier ce vol depuis le carnet (vol du Hangar : envoyé au prochain envoi ; vol pas encore envoyé : changé ici)
 const volModifie = v => D.nouv().modifs.some(m => m.genre === 'vol' && !m.envoye && ((v.id && m.id === v.id) || (v.uid && m.tel_uid === v.uid)));
@@ -352,7 +395,7 @@ function pSeance() {
       ${x.meteo.metar ? `<div style="margin-top:6px"><span class="tag ${x.meteo.metar.cat === 'VFR' ? 't-vfr' : 't-ifr'}">${esc(x.meteo.metar.nom)} (${esc(x.meteo.metar.icao)})${x.meteo.metar.cat ? ' · ' + esc(x.meteo.metar.cat) : ''}</span> ${esc(cap(x.meteo.metar.texte))}${blocTraduction(x.meteo.metar.brut)}</div>` : ''}</div>` : ''}
     ${dr.map((d, k) => { const V = x.vols.filter(v => v.drone === d), col = couleurDr(d), dd = ((D.listes() || {}).drones || []).find(y => y.nom === d) || {};   // version 19 : nom du drone bien visible
       return `<div class="row" style="gap:10px;margin:18px 0 8px">${avatar(dd, '🚁').replace('margin:-4px 6px -4px -6px', 'margin:0').replace(/26px/g, '34px')}<div><div style="font-size:19px;font-weight:700">${esc(d)}</div><div class="m">${V.length} vol${V.length > 1 ? 's' : ''} · ${esc(minS(V.reduce((t, v) => t + (v.duree_s || 0), 0)))}</div></div></div>
-      ${V.map(v => `<div class="cd" style="border-left:5px solid ${col}"><div class="vol"><span>${esc(v.heure)} · ${esc(v.nom)}${v.armements > 1 ? ` · <span class="m">${v.armements} armements, même batterie</span>` : ""}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? (v.envoye ? ' · envoyé, le Hangar ne l’a pas encore renvoyé' : ' · pas encore envoyé ⏳') : ''}</div>${v.id || v.uid ? `<button class="edit-top" style="margin-top:8px" data-ev="${esc(v.id ? 'h' + v.id : 'u' + v.uid)}">✎ Modifier ce vol${volModifie(v) ? ' ⏳' : ''}</button>` : ''}</div>`).join('')}`; }).join('')}`;
+      ${V.map(v => `<div class="cd" style="border-left:5px solid ${col}"><div class="vol"><span>${etoile(v)}${esc(v.heure)} · ${esc(v.nom)}${v.armements > 1 ? ` · <span class="m">${v.armements} armements, même batterie</span>` : ""}</span><b>${esc(minS(v.duree_s))}</b></div><div class="m">${esc(v.batterie || 'batterie non notée')}${v.crash ? ' · crash noté 🔧' : ''}${v.attente ? (v.envoye ? ' · envoyé, le Hangar ne l’a pas encore renvoyé' : ' · pas encore envoyé ⏳') : ''}</div>${v.id || v.uid ? `<button class="edit-top" style="margin-top:8px" data-ev="${esc(v.id ? 'h' + v.id : 'u' + v.uid)}">✎ Modifier ce vol${volModifie(v) ? ' ⏳' : ''}</button>` : ''}</div>`).join('')}`; }).join('')}`;
 }
 
 // ---------- listes (drones, batteries, spots) venues du Hangar
@@ -410,7 +453,7 @@ function pVol() {
       <input id="lieu" placeholder="Nom du lieu (facultatif)" value="${esc(B.lieu)}" style="margin-top:8px">${(() => { const x = B.lieu && spotsTout().find(y => y.nom.toLowerCase() === B.lieu.toLowerCase()); if (!x) return ''; const z = zoneDe(x);
         return `<div class="m" style="margin-top:6px">Zone : ${pillZone(z)}${z && z.statut === 'non' ? ' <b style="color:#C92A2A">spot noté interdit</b>' : z && joursDepuis(z.date) > 30 ? ' à revérifier' : !z ? ' (onglet Zones)' : ''}</div>`; })()}</div>
     <div class="lbl">Date et heure</div><div class="row"><input id="dt" value="${esc(B.date)}"><input id="hr" value="${esc(B.heure)}"></div>
-    <div class="lbl">Type</div><div class="chips">${['Loisir', 'Vol test', 'Mission pro', 'Formation'].map(t => `<button class="chip ${B.type === t ? 'on' : ''}" data-ty="${t}">${t}</button>`).join('')}</div>
+    <div class="lbl">Type</div><div class="chips">${['Loisir', 'Vol test', 'Mission pro', 'Formation', ETAT].map(t => `<button class="chip ${B.type === t ? 'on' : ''}" data-ty="${t}">${t}</button>`).join('')}</div>
     <div class="lbl">Pilote</div><input id="pi" placeholder="vide = moi" value="${esc(B.pilote)}">
     <div class="lbl">Ressenti général</div><div class="chips">${RESSENTIS.map(r => `<button class="chip ${B.ressenti.includes(r) ? 'on' : ''}" data-rs="${r}">${r}</button>`).join('')}</div>
     <div class="lbl">Par axe <span class="m">(touche seulement ce qui ne va pas)</span></div>
@@ -1038,7 +1081,7 @@ function pEditVol() {
     <div class="lbl">Batterie</div><select id="e_bat"><option value="">— pas notée —</option>${opt(BA, T.battery_id, b => batNom(b))}</select>
     ${log ? `<div class="m" style="margin-top:8px">Durée : ${esc(minS(v.duree_s))} (lue dans le log blackbox, elle ne se change pas)</div>` : `<div class="row" style="gap:8px"><div style="flex:1"><div class="lbl">Minutes</div><input id="e_min" inputmode="numeric" value="${T.min}"></div><div style="flex:1"><div class="lbl">Secondes</div><input id="e_sec" inputmode="numeric" value="${T.sec}"></div></div>`}
     <div class="lbl">Lieu</div><input id="e_lieu" list="e_lieux" value="${esc(T.lieu)}" placeholder="ex. Club Icare"><datalist id="e_lieux">${lieux.map(l => `<option value="${esc(l)}">`).join('')}</datalist>
-    <div class="lbl">Type</div><select id="e_type">${['Loisir', 'Vol test', 'Entraînement', 'Pro', 'Tournage'].concat(T.type && !['Loisir', 'Vol test', 'Entraînement', 'Pro', 'Tournage'].includes(T.type) ? [T.type] : []).map(t => `<option ${t === T.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
+    <div class="lbl">Type</div><select id="e_type">${['Loisir', 'Vol test', 'Entraînement', 'Pro', 'Tournage', ETAT].concat(T.type && !['Loisir', 'Vol test', 'Entraînement', 'Pro', 'Tournage', ETAT].includes(T.type) ? [T.type] : []).map(t => `<option ${t === T.type ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
     <div class="lbl">Note</div><textarea id="e_note">${esc(T.note)}</textarea>
     <button class="bt" id="ok">Enregistrer</button><button class="bt s" id="an">Annuler</button><button class="bt s" id="sup" style="color:#C92A2A;border-color:#F1C0C0">🗑 Supprimer ce vol</button>
     <div class="m" style="margin-top:8px">${v.uid && !v.envoye ? 'Vol pas encore envoyé : changé tout de suite sur le téléphone.' : 'Vol déjà dans le Hangar : la modification part au prochain « Envoyer au Hangar » (⏳).'}</div>`;
