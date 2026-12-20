@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 56;
+const VERSION_APP = 57;
 const ETAT = "Vol d'État", etoile = v => v.type === ETAT ? '<span style="color:#E0A100" aria-label="Vol d’État">★</span> ' : '';   // version 51
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [], perdus: [] });
@@ -648,15 +648,46 @@ function pMesDrones() {
   document.querySelectorAll('[data-fi]').forEach(c => c.onclick = () => go('fiche', { ficheId: idDe(c.dataset.fi) }));
   $('#adr').onclick = () => go('ndrone', { retourVers: 'mesdrones', nd: null });
 }
+// ---------- version 57 : rates de chaque drone (valeurs, courbe, historique), envoyés par le Hangar 3.32
+function courbeRates(R, i, w, h) {   // 3.32 : vitesse de rotation selon la position du manche
+  const C = R.axes[i].courbe || []; if (C.length < 2) return '<div class="m">Courbe pas calculée pour ce type de rates.</div>';
+  const mx = Math.max(200, Math.ceil(Math.max(...C) / 200) * 200), X = k => 46 + k / (C.length - 1) * (w - 70), Y = y => h - 26 - y / mx * (h - 40), pas = mx > 1000 ? 400 : 200; let s = '';
+  for (let y = 0; y <= mx; y += pas) s += `<path d="M46 ${Y(y)}H${w - 24}" stroke="#E3E6EA"/><text x="40" y="${Y(y) + 4}" text-anchor="end" font-size="12" fill="#5B6472">${y}</text>`;
+  for (const p of [0, 50, 100]) s += `<text x="${X(p / 100 * (C.length - 1))}" y="${h - 6}" text-anchor="middle" font-size="12" fill="#5B6472">${p} %</text>`;
+  return `<svg viewBox="0 0 ${w} ${h}" style="display:block;width:100%" role="img" aria-label="Courbe ${esc(R.axes[i].nom)} : ${R.axes[i].max} °/s manche à fond">${s}<path d="${C.map((y, k) => (k ? 'L' : 'M') + X(k).toFixed(1) + ' ' + Y(y).toFixed(1)).join('')}" fill="none" stroke="#E8590C" stroke-width="3.5" stroke-linejoin="round"/></svg><div class="m" style="font-size:12px;text-align:center">Position du manche → vitesse en °/s</div>`;
+}
+function histRates(L) {
+  return L.map(h => `<div style="border-left:4px solid ${h.profil ? '#C9CED6' : '#E8590C'};padding:2px 0 2px 12px;margin:10px 0"><b>${esc(h.date)}</b> <span class="m">${esc(h.quand)}</span>${h.profil ? '<div class="m">Changement de Rate Profile probable, pas un réglage modifié</div>' : ''}
+    ${h.ch.map(c => `<div${c.eff ? ' class="m"' : ''} style="font-size:14px">${c.eff ? '→ ' : ''}${esc(c.n)} : ${esc(c.a)} → <b style="color:#B4470A">${esc(c.b)}</b></div>`).join('')}</div>`).join('');
+}
+function vueRates(d) {
+  const D_ = d.rates; if (!D_) return `<div class="cd"><b>Pas encore de rates pour ce drone</b><div class="m" style="margin-top:6px">${'rates' in d ? 'Branche-le au PC (Hangar → USB → Tout faire) ou importe un vol, puis mets tes listes à jour.' : 'Ouvre le Hangar 3.32 sur le PC, puis ici : Plus → Mettre à jour mes listes.'}</div></div>`;
+  const R = D_.actuel, H = D_.hist || [], ax = S.axeR || 0, nb = D_.nb_hist || H.length;
+  const cases = L => `<div style="display:grid;grid-template-columns:repeat(${L.length},minmax(0,1fr));gap:6px;margin-top:8px">${L.map(([n, v]) => `<div style="background:#F1F3F5;border-radius:10px;padding:8px"><div class="m" style="font-size:12px">${esc(n)}</div><b style="font-size:18px">${esc(v)}</b></div>`).join('')}</div>`;
+  return `<div class="m" style="margin-bottom:8px">${R.profil ? `Rate Profile ${R.profil} · ` : ''}${esc(R.type)} · lu : ${esc(R.source)} du ${esc(R.date)}</div>
+    <div class="cd"><div class="chips">${R.axes.map((a, i) => `<button class="chip ${i === ax ? 'on' : ''}" data-rtx="${i}">${a.nom}</button>`).join('')}</div>${courbeRates(R, ax, 330, 190)}</div>
+    ${R.axes.map(a => `<div class="cd"><div class="row"><b style="font-size:17px">${a.nom}</b><span class="m">${a.max == null ? '' : 'à fond ' + a.max + ' °/s'}</span></div>${cases(a.v.map((v, j) => [R.noms[j].replace(' Sensitivity', ''), v]))}</div>`).join('')}
+    <div class="cd"><b style="font-size:17px">Gaz</b>${cases([['Throttle MID', R.mid], ['Throttle EXPO', R.expo]])}</div>
+    <div class="cd"><b>Historique des changements (${nb})</b>${H.length ? histRates(H.slice(0, 3)) : `<div class="m">Aucun changement vu depuis le ${esc(D_.debut)}.</div>`}
+      ${H.length > 3 ? `<details><summary style="padding:10px 0">Changements plus anciens (${H.length - 3})</summary>${histRates(H.slice(3))}</details>` : ''}</div>
+    <div class="m">Pour les changer : Betaflight → PID Tuning → Rateprofile Settings.</div>`;
+}
 function pFicheDrone() {
   const d = drone(S.ficheId); if (!d.nom) return go('mesdrones');
   const N = D.nouv(), att = N.photos_drones.filter(x => x.drone_id === d.id && !x.envoye).slice(-1)[0];
   const ph = att ? att.mini : d.photo, cams = camerasTout().filter(c => (c.drones || []).includes(d.nom));
   const champ = (t, v) => v ? `<div class="m">${t}</div><div style="margin-bottom:6px">${esc(v)}</div>` : '';
-  const nT = terrainDe(d).length; if (S.ongletF == null || S.ongletFid !== d.id) { S.ongletF = nT ? 'terrain' : 'infos'; S.ongletFid = d.id; }
-  const onglets = d.externe ? '' : `<div class="row" style="margin:0 0 10px;border:1px solid #C9CED6;border-radius:12px;overflow:hidden">
+  const nT = terrainDe(d).length; if (S.ongletF == null || S.ongletFid !== d.id) { S.ongletF = nT && !d.externe ? 'terrain' : 'infos'; S.ongletFid = d.id; }
+  const aR = d.rates || (!d.externe && !/DJI/i.test(d.fc || '')); if (S.ongletF === 'rates' && !aR) S.ongletF = 'infos';
+  const onglets = d.externe && !aR ? '' : `<div class="row" style="margin:0 0 10px;border:1px solid #C9CED6;border-radius:12px;overflow:hidden">
     <button class="ong" data-og="infos" style="flex:1;padding:10px 0;border:0;${S.ongletF === 'infos' ? 'background:#E8590C;color:#fff;font-weight:700' : 'background:#fff'}">Infos</button>
-    <button class="ong" data-og="terrain" style="flex:1.4;padding:10px 0;border:0;${S.ongletF === 'terrain' ? 'background:#E8590C;color:#fff;font-weight:700' : 'background:#fff'}">🎯 Terrain${nT ? ' (' + nT + ')' : ''}</button></div>`;
+    ${aR ? `<button class="ong" data-og="rates" style="flex:1;padding:10px 0;border:0;${S.ongletF === 'rates' ? 'background:#E8590C;color:#fff;font-weight:700' : 'background:#fff'}">Rates</button>` : ''}
+    ${d.externe ? '' : `<button class="ong" data-og="terrain" style="flex:1.4;padding:10px 0;border:0;${S.ongletF === 'terrain' ? 'background:#E8590C;color:#fff;font-weight:700' : 'background:#fff'}">🎯 Terrain${nT ? ' (' + nT + ')' : ''}</button>`}</div>`;
+  if (S.ongletF === 'rates') {
+    $('#main').innerHTML = onglets + vueRates(d);
+    document.querySelectorAll('[data-og]').forEach(b => b.onclick = () => { S.ongletF = b.dataset.og; pFicheDrone(); });
+    document.querySelectorAll('[data-rtx]').forEach(b => b.onclick = () => { S.axeR = +b.dataset.rtx; const y = scrollY; pFicheDrone(); scrollTo(0, y); }); return;
+  }
   if (S.ongletF === 'terrain' && !d.externe) {
     $('#main').innerHTML = onglets + vueTerrain(d);
     document.querySelectorAll('[data-og]').forEach(b => b.onclick = () => { S.ongletF = b.dataset.og; pFicheDrone(); });
