@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 57;
+const VERSION_APP = 58;
 const ETAT = "Vol d'État", etoile = v => v.type === ETAT ? '<span style="color:#E0A100" aria-label="Vol d’État">★</span> ' : '';   // version 51
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [], perdus: [] });
@@ -54,7 +54,7 @@ const camerasTout = () => ((D.listes() || {}).cameras) || [{ id: 'c1', nom: 'DJI
 const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || {};
 let S = { page: 'accueil' };
 const RACINES = { accueil: 1, mesdrones: 1, mesbats: 1, mesvols: 1, zones: 1, plus: 1 };
-const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', editvol: 'mesvols', carnetpdf: 'mesvols', spots: 'zones', nspot: 'zones', fichespot: 'zones', perdu: 'zones', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus' };
+const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', editvol: 'mesvols', carnetpdf: 'mesvols', spots: 'zones', nspot: 'zones', fichespot: 'zones', perdu: 'zones', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus', synchro: 'plus' };
 function go(p, extra) { if (p !== 'fichebat') S.mesOk = null; if (p === 'zones' && S.page !== 'zones') S.zonesVisite = (S.zonesVisite || 0) + 1; Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
 document.querySelectorAll('#tabs [data-tab]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
 $('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'editvol' ? 'seance' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' || S.page === 'perdu' ? 'zones' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'zones' : S.page === 'demcam' ? 'demcams' : S.page === 'demcams' ? 'plus' : (S.onglet || 'accueil')); };
@@ -68,8 +68,8 @@ function rendu() {
   $('#retour').style.display = RACINES[S.page] ? 'none' : '';
   const ong = RACINES[S.page] ? S.page : (ONGLET_DE[S.page] || S.onglet || 'accueil');
   document.querySelectorAll('#tabs [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === ong));
-  $('#titre').textContent = { accueil: 'Aujourd’hui', plus: 'Plus', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Carnet', carnetpdf: 'Carnet de vol en PDF', zones: 'Zones et autorisations', perdu: 'Retrouver mon drone', seance: S.seance ? jourLong(S.seance) : 'Séance', mesdrones: 'Drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone', dupbat: 'Dupliquer la batterie', editvol: 'Modifier le vol', demcams: 'Mes demandes caméra', demcam: 'Demande caméra' }[S.page] || 'EmirFly Hangar';
-  ({ accueil: pAccueil, plus: pPlus, vol: pVol, crash: pCrash, envoi: pEnvoi, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance, carnetpdf: pCarnetPDF,
+  $('#titre').textContent = { accueil: 'Aujourd’hui', plus: 'Plus', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', synchro: 'Synchronisation', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Carnet', carnetpdf: 'Carnet de vol en PDF', zones: 'Zones et autorisations', perdu: 'Retrouver mon drone', seance: S.seance ? jourLong(S.seance) : 'Séance', mesdrones: 'Drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone', dupbat: 'Dupliquer la batterie', editvol: 'Modifier le vol', demcams: 'Mes demandes caméra', demcam: 'Demande caméra' }[S.page] || 'EmirFly Hangar';
+  ({ accueil: pAccueil, plus: pPlus, vol: pVol, crash: pCrash, envoi: pEnvoi, synchro: pSynchro, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance, carnetpdf: pCarnetPDF,
      mesdrones: pMesDrones, fiche: pFicheDrone, spots: pZones, zones: pZones, perdu: pPerdu, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser, editbat: pEditBat, editdrone: pEditDrone, dupbat: pDupBat, editvol: pEditVol, demcams: pDemCams, demcam: pDemCam })[S.page]();
 }
 
@@ -267,6 +267,7 @@ function pAccueil() {
   const nb = k => B.filter(b => chargeBat(b).statut === k).length;
   const vieux = B.filter(b => { const c = chargeBat(b); return c.statut === 'chargee' && Date.now() - new Date(c.date) > 3 * 864e5; }).length;
   $('#main').innerHTML = `<div class="m" style="text-transform:uppercase;letter-spacing:.5px;margin:0 2px 6px">${esc(now.toLocaleDateString('fr-BE', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }))}</div>
+    ${synchroBandeau(false)}
     ${L ? '' : `<div class="cd"><b>Première fois ?</b><div class="m">Charge la liste de tes drones et batteries : le Hangar la dépose dans OneDrive (dossier « EmirFly Hangar », fichier « listes_telephone.json »).</div><button class="bt s" id="lst0">Charger mes listes</button></div>`}
     <button class="bt" id="nv" style="margin:6px 0 10px">+ Nouveau vol</button>
     ${(() => { const T = ((L || {}).drones || []).filter(d => !d.externe).map(d => [d, terrainDe(d).length]).filter(x => x[1]);
@@ -286,12 +287,13 @@ function pAccueil() {
   if ($('#metb')) $('#metb').onclick = () => { S.metOuvert = !S.metOuvert; pAccueil(); };
   lierHeures();
   if ($('#lst0')) $('#lst0').onclick = () => go('listes');
+  if ($('#sybd')) $('#sybd').onclick = () => go('synchro');
 }
 
 // ---------- plus
 function pPlus() {
   const IT = [['🗺', 'Zones et mes spots', 'autorisé ou pas, ajouter un spot ici', 'zones'], ['📷', 'Réglages caméra', 'avis de Claude d’après la photo du spot', 'camera'], ['🕘', 'Mes demandes caméra', 'toutes tes demandes à Claude, avec la photo', 'demcams'], ['🔧', 'J’ai crashé', 'photos des dégâts, réparations', 'crash'],
-    ['⇪', 'Envoyer au Hangar', 'fichier à mettre dans OneDrive', 'envoi'], ['↻', 'Mettre à jour mes listes', 'drones, batteries, séances, météo', 'listes'], ['🚁', 'Ajouter un drone', 'à moi, à un ami, à un client', 'ndrone'], ['🔋', 'Ajouter une batterie', 'à moi ou à un ami', 'nbat']];
+    ['🏠', 'Synchronisation', 'automatique par le Wi-Fi de la maison', 'synchro'], ['⇪', 'Envoyer au Hangar', 'fichier à mettre dans OneDrive', 'envoi'], ['↻', 'Mettre à jour mes listes', 'drones, batteries, séances, météo', 'listes'], ['🚁', 'Ajouter un drone', 'à moi, à un ami, à un client', 'ndrone'], ['🔋', 'Ajouter une batterie', 'à moi ou à un ami', 'nbat']];
   $('#main').innerHTML = IT.map(([i, t, s, p]) => `<div class="cd vol" data-pl="${p}" style="cursor:pointer"><div class="row" style="gap:12px"><span style="font-size:21px;width:28px;text-align:center">${i}</span><div><b>${t}</b><div class="m">${s}</div></div></div><span class="m">›</span></div>`).join('')
     + `<div class="m" style="text-align:center;margin-top:16px">EmirFly Hangar · app iPhone · version ${VERSION_APP}${(D.listesHangar() || {}).maj ? `<br>listes du Hangar : ${esc(D.listesHangar().maj)}` : ''}</div>`;
   document.querySelectorAll('[data-pl]').forEach(c => c.onclick = () => { const p = c.dataset.pl;
@@ -399,6 +401,97 @@ function pSeance() {
 }
 
 // ---------- listes (drones, batteries, spots) venues du Hangar
+async function chargerListes(j) {   // version 58 : même chemin pour le fichier OneDrive et le Wi-Fi
+  if (!j || j.format !== 'emirfly-listes') throw new Error('ce n’est pas le fichier listes_telephone.json');
+  const GEN = { drones: 'd', batteries: 'b', spots: 's' };   // version 26 : grandes photos nettes -> mémoire médias
+  for (const [k, g] of Object.entries(GEN)) for (const x of (j[k] || [])) { if (x.photo_g) { try { await media.put(`g_${g}_${x.id}`, await (await fetch(x.photo_g)).blob()); } catch (e) {} } delete x.photo_g; }
+  for (const k in URLS_G) delete URLS_G[k];
+  LS.set('listes', j);
+}
+
+// ---------- version 58 : synchro automatique par le Wi-Fi de la maison (le Hangar parle en HTTPS, certificat installé une fois sur l'iPhone)
+const SY_PORT = 8797;
+const SY = { get: () => LS.get('synchro', null), set: v => LS.set('synchro', v) };
+let syEnCours = null, syEtat = { etat: '', quand: 0, msg: '' };
+async function syFetch(url, opt, ms) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await fetch(url, Object.assign({ signal: c.signal, cache: 'no-store' }, opt || {})); } finally { clearTimeout(t); } }
+async function syTrouver(C) {   // essaie l'adresse notée, puis le nom du PC (.local) si l'adresse a changé
+  const H = [C.ip, C.hote ? C.hote + '.local' : null].filter(Boolean);
+  let dernier = null;
+  for (const h of H) { try { const r = await syFetch(`https://${h}:${SY_PORT}/ping?c=${C.code}`, null, 3000);
+      if (r.status === 403) return { erreur: 'code' };
+      if (r.ok) { const j = await r.json(); if (j.ip && j.ip !== C.ip) SY.set(Object.assign({}, C, { ip: j.ip, hote: j.nom || C.hote })); else if (j.nom && j.nom !== C.hote) SY.set(Object.assign({}, C, { hote: j.nom })); return { base: `https://${h}:${SY_PORT}`, nom: j.nom }; } }
+    catch (e) { dernier = e; } }
+  return { erreur: 'injoignable', detail: dernier ? String(dernier.message || dernier) : '' };
+}
+async function synchroWifi(manuel) {
+  const C = SY.get(); if (!C || !C.ip || !C.code) return { etat: 'aucune' };
+  if (syEnCours) return syEnCours;
+  syEnCours = (async () => {
+    syEtat = { etat: 'encours', quand: Date.now(), msg: 'Recherche du PC…' }; majBandeau();
+    const T = await syTrouver(SY.get());
+    if (T.erreur) { syEtat = { etat: T.erreur, quand: Date.now(), msg: T.erreur === 'code' ? 'Code refusé par le Hangar : retape le code' : 'PC pas joignable', detail: T.detail || '' }; majBandeau(); return syEtat; }
+    let nv = 0, txt = [];
+    const X = selEnvoi();
+    if (enAttente().length) {
+      syEtat = { etat: 'encours', quand: Date.now(), msg: 'Envoi de tes vols…' }; majBandeau();
+      const { contenu, id, now } = await construireEnvoi(X);
+      const r = await syFetch(`${T.base}/envoi?c=${SY.get().code}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: contenu }, 180000);
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || !j.ok) { syEtat = { etat: 'injoignable', quand: Date.now(), msg: 'Envoi refusé par le Hangar' + (j.erreur ? ' : ' + j.erreur : '') }; majBandeau(); return syEtat; }
+      await marquerEnvoye(X, id, now); nv = X.V.length; txt.push(nv ? `${nv} vol${nv > 1 ? 's' : ''} envoyé${nv > 1 ? 's' : ''}` : 'envoyé');
+    }
+    syEtat = { etat: 'encours', quand: Date.now(), msg: 'Mise à jour des listes…' }; majBandeau();
+    const r2 = await syFetch(`${T.base}/listes?c=${SY.get().code}`, null, 90000);
+    if (r2.ok) { await chargerListes(await r2.json()); txt.push('listes à jour'); }
+    const C2 = SY.get(); C2.dernier = new Date().toISOString(); SY.set(C2);
+    syEtat = { etat: 'ok', quand: Date.now(), msg: txt.join(', ') || 'à jour' };
+    if (manuel) toast('Synchronisé avec le PC ✓');
+    if (['accueil', 'plus', 'synchro', 'mesdrones', 'mesbats', 'mesvols'].includes(S.page)) rendu(); else majBandeau();
+    return syEtat;
+  })().catch(e => { syEtat = { etat: 'injoignable', quand: Date.now(), msg: 'PC pas joignable', detail: String(e.message || e) }; majBandeau(); return syEtat; }).finally(() => { syEnCours = null; });
+  return syEnCours;
+}
+function synchroBandeau(court) {   // ligne en haut d'Aujourd'hui (et rappel dans « Envoyer au Hangar »)
+  const C = SY.get(); if (!C) return court ? '' : `<div class="cd" id="sybd" style="cursor:pointer;padding:9px 12px"><span class="m">🏠 Synchro automatique par le Wi-Fi : pas encore réglée ›</span></div>`;
+  const att = enAttente().length, e = syEtat.etat, d = C.dernier ? `${dateFr(new Date(C.dernier))} ${heureFr(new Date(C.dernier))}` : '';
+  if (e === 'ok') return `<div class="cd" id="sybd" style="background:#E7F6EC;border-color:#B7E2C5;cursor:pointer"><b style="color:#1F7A44">🏠 Synchronisé avec le PC</b><div class="m" style="color:#2F5E40">Wi-Fi maison · à l’instant · ${esc(syEtat.msg)}</div></div>`;
+  if (e === 'encours') return `<div class="cd" id="sybd" style="cursor:pointer"><b>🏠 ${esc(syEtat.msg)}</b></div>`;
+  if (e === 'code') return `<div class="cd" id="sybd" style="background:#FCEBEB;border-color:#F3B9B9;cursor:pointer"><b style="color:#791F1F">Code de synchro refusé</b><div class="m">Retape le code affiché dans le Hangar (Plus → Synchronisation)</div></div>`;
+  if (e === 'injoignable') return `<div class="cd" id="sybd" style="background:#FFF4E5;border-color:#F5CFA0;cursor:pointer"><b style="color:#8A4B0B">☁️ PC pas joignable${att ? ` · ${att} en attente` : ''}</b><div class="m" style="color:#6B4A1E">${att ? 'Ça partira tout seul au retour au Wi-Fi de la maison, ou maintenant par OneDrive (Envoyer au Hangar).' : 'Hors de la maison : rien à faire.'}${d ? ` Dernière synchro ${esc(d)}.` : ''}</div></div>`;
+  return d ? `<div class="m" id="sybd" style="text-align:center;margin:0 0 8px;cursor:pointer">🏠 Dernière synchro avec le PC : ${esc(d)}</div>` : '';
+}
+function majBandeau() { const el = document.getElementById('sybd'); if (!el) return; const t = document.createElement('div'); t.innerHTML = synchroBandeau(S.page === 'envoi'); const n = t.firstElementChild; if (n) { el.replaceWith(n); n.onclick = () => go('synchro'); } }
+function pSynchro() {
+  const C = SY.get() || {}, d = C.dernier ? `${dateFr(new Date(C.dernier))} ${heureFr(new Date(C.dernier))}` : 'jamais';
+  $('#main').innerHTML = `<div class="cd"><div class="vol"><b>🏠 Wi-Fi de la maison</b><span class="pill p-ok">automatique</span></div>
+    <div class="m" style="margin-top:6px">Quand tu ouvres l’app à la maison (PC allumé, Hangar ouvert, même Wi-Fi) : tes vols partent au PC et les listes reviennent (drones, batteries, météo, carnet). Rien à choisir.</div>
+    ${C.ip ? `<div style="margin-top:8px">PC couplé : <b>${esc(C.hote || C.ip)}</b> · dernière synchro ${esc(d)}</div>` : ''}
+    ${syEtat.etat && syEtat.etat !== 'ok' && syEtat.etat !== 'encours' ? `<div class="alerte" style="margin-top:8px">${esc(syEtat.msg)}${syEtat.detail ? `<div class="m">${esc(syEtat.detail)}</div>` : ''}</div>` : ''}
+    ${C.ip ? `<button class="bt" id="syn" style="margin-top:10px">↻ Synchroniser maintenant</button>` : ''}</div>
+    <div class="cd"><b>${C.ip ? 'Recoupler' : 'Coupler avec le PC'}</b>
+    <ol style="margin:6px 0 8px 18px;padding:0" class="m"><li>Sur le PC : Hangar → Plus → <b>📱 Téléphone</b>.</li><li>Une seule fois : scanne le QR code avec l’appareil photo, installe le certificat (la page explique les 2 réglages).</li><li>Tape ici l’adresse et le code affichés dans le Hangar.</li></ol>
+    <div class="lbl">Adresse du PC</div><input id="syip" inputmode="decimal" placeholder="192.168.…" value="${esc(C.ip || '')}">
+    <div class="lbl">Code</div><input id="sycode" inputmode="numeric" maxlength="6" placeholder="6 chiffres" value="${esc(C.code || '')}">
+    <button class="bt" id="syok" style="margin-top:10px">Coupler et synchroniser</button>
+    ${C.ip ? `<button class="bt s" id="syoff" style="margin-top:6px">Ne plus synchroniser par le Wi-Fi</button>` : ''}</div>
+    <div class="cd"><div class="vol"><b>☁️ OneDrive (en déplacement)</b><span class="pill">à la main</span></div><div class="m" style="margin-top:6px">Comme avant, si tu veux envoyer sans attendre d’être rentré.</div>
+    <div class="row" style="margin-top:8px"><button class="bt s" id="syenv">⇪ Envoyer au Hangar</button><button class="bt s" id="sylst">↻ Mettre à jour mes listes</button></div></div>
+    <div class="cd"><b>Pas de doublons</b><div class="m">Un vol déjà envoyé (par OneDrive ou par le Wi-Fi) n’est jamais renvoyé, et le Hangar ne compte chaque vol qu’une fois.</div></div>`;
+  if ($('#syn')) $('#syn').onclick = async () => { $('#syn').textContent = 'Synchronisation…'; $('#syn').disabled = true; await synchroWifi(true); pSynchro(); };
+  $('#syok').onclick = async () => { const ip = $('#syip').value.trim().replace(/^https?:\/\//, '').split(/[:/]/)[0], code = $('#sycode').value.replace(/\D/g, '');
+    if (!ip || code.length !== 6) { toast('Adresse et code à 6 chiffres'); return; }
+    SY.set(Object.assign({}, SY.get() || {}, { ip, code })); $('#syok').textContent = 'Connexion…'; $('#syok').disabled = true;
+    const r = await synchroWifi(true);
+    if (r.etat === 'injoignable') toast('PC pas joignable : certificat installé et activé ? Hangar ouvert ? Même Wi-Fi ?');
+    pSynchro(); };
+  if ($('#syoff')) $('#syoff').onclick = () => { if (confirm('Arrêter la synchro par le Wi-Fi ? OneDrive continue de marcher.')) { LS.set('synchro', null); syEtat = { etat: '' }; pSynchro(); } };
+  $('#syenv').onclick = () => go('envoi'); $('#sylst').onclick = () => go('listes');
+}
+// lancée toute seule à l'ouverture de l'app et quand elle revient au premier plan (au plus une fois par minute)
+let syDernierEssai = 0;
+function synchroAuto() { if (!SY.get() || Date.now() - syDernierEssai < 60000) return; syDernierEssai = Date.now(); synchroWifi(false); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') synchroAuto(); });
+
 function pListes() {
   const L = D.listes();
   $('#main').innerHTML = `<div class="cd"><b>Charger les listes du Hangar</b><div class="m">Touche le bouton, puis choisis dans OneDrive : dossier « EmirFly Hangar » → « listes_telephone.json ». Le Hangar met ce fichier à jour à chaque démarrage.</div>
@@ -406,11 +499,7 @@ function pListes() {
     ${L ? `<div class="cd"><div class="m">Listes actuelles : ${esc(L.maj || '?')}</div><div>${(L.drones || []).length} drones · ${(L.batteries || []).length} batteries · ${(L.spots || []).length} spots</div></div>` : ''}`;
   $('#f').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
-    try { const j = JSON.parse(await f.text()); if (j.format !== 'emirfly-listes') throw new Error('ce n’est pas le fichier listes_telephone.json');
-      const GEN = { drones: 'd', batteries: 'b', spots: 's' };   // version 26 : grandes photos nettes -> mémoire médias
-      for (const [k, g] of Object.entries(GEN)) for (const x of (j[k] || [])) { if (x.photo_g) { try { await media.put(`g_${g}_${x.id}`, await (await fetch(x.photo_g)).blob()); } catch (e) {} } delete x.photo_g; }
-      for (const k in URLS_G) delete URLS_G[k];
-      LS.set('listes', j); toast(`Listes chargées : ${(j.drones || []).length} drones, ${(j.batteries || []).length} batteries`); go('accueil'); }
+    try { const j = JSON.parse(await f.text()); await chargerListes(j); toast(`Listes chargées : ${(j.drones || []).length} drones, ${(j.batteries || []).length} batteries`); go('accueil'); }
     catch (err) { toast('Fichier illisible : ' + err.message); }
   };
 }
@@ -1238,54 +1327,67 @@ function pCrash() {
 
 // ---------- envoi au Hangar (fichier à enregistrer dans OneDrive)
 const enBase64 = blob => new Promise(ok => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.readAsDataURL(blob); });
-async function pEnvoi() {
+// version 58 : l'envoi est construit une seule fois, pour OneDrive (fichier) et pour le Wi-Fi de la maison
+function selEnvoi() {
   const V = D.vols().filter(v => !v.envoye), E = D.entr().filter(e => !e.envoye), N = D.nouv(), ND = N.drones.filter(x => !x.envoye), NB = N.batteries.filter(x => !x.envoye);
   const NS = N.spots.filter(x => !x.envoye), PD = N.photos_drones.filter(x => !x.envoye), RC = N.reglages.filter(x => !x.envoye), EB = N.etats.filter(x => !x.envoye), CH = N.charges.filter(x => !x.envoye), MO = N.modifs.filter(x => !x.envoye), MS = N.mesures.filter(x => !x.envoye), TF = (N.terrain || []).filter(x => !x.envoye), ZN = (N.zones || []).filter(x => !x.envoye), PE = (N.perdus || []).filter(x => !x.envoye), DC = DEMS.get().filter(x => x.texte && !x.envoye);
+  return { V, E, N, ND, NB, NS, PD, RC, EB, CH, MO, MS, TF, ZN, PE, DC };
+}
+async function construireEnvoi(X) {
+  const { V, E, ND, NB, NS, PD, RC, EB, CH, MO, MS, TF, ZN, PE, DC } = X;
+  const ent = [];
+  for (const e of E) { const M = []; for (const m of e.medias) { const b = await media.get(m.cle); if (b) M.push({ nom: m.nom, type: m.type, data: await enBase64(b) }); }
+    ent.push(Object.assign({}, e, { medias: M })); }
+  const now = new Date(), id = 'env_' + now.toISOString().replace(/[-:T]/g, '').slice(0, 14) + '_' + uid().slice(-4);
+  const avecPhoto = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x), P = [];
+    for (const k of (x.photo_cles || (x.photo_cle ? [x.photo_cle] : []))) { const bl = await media.get(k); if (bl) P.push({ nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) }); }
+    y.photo = P[0] || null; y.photos = P; out.push(y); } return out; };
+  const avecCle = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x); delete y.mini; const bl = x.cle ? await media.get(x.cle) : null; y.photo = bl ? { nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) } : null; out.push(y); } return out; };
+  const contenu = JSON.stringify({ format: 'emirfly-telephone', version: 2, envoi_id: id, cree: now.toISOString(), nouveaux_drones: await avecPhoto(ND), nouvelles_batteries: await avecPhoto(NB), vols: V, entretiens: ent,
+    nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), positions_drone: PE.map(x => ({ uid: x.uid, drone_id: x.drone_id, drone_nom: x.drone_nom, lat: x.lat, lon: x.lon, texte: x.texte, date_iso: x.date_iso })), zones_spots: ZN.map(x => ({ uid: x.uid, spot_id: x.spot_id, spot_uid: x.spot_uid, nom: x.nom, statut: x.statut, note: x.note, date_iso: x.date_iso })), terrain_faits: TF.map(x => ({ drone_id: x.drone_id, id: x.item, titre: x.titre, date_iso: x.date_iso })), reglages_camera: [...await avecPhoto(RC), ...await avecPhoto(DC.map(x => ({ uid: x.uid, multi: true, drones: x.drones, spot: x.spot, lat: x.lat, lon: x.lon, date: x.date, heure: x.heure, style: Object.values(x.styles || {}).join(' + '), lumiere: `${x.heure} · ${[...(x.buts || []), x.but_texte].filter(Boolean).join(', ')}`, texte: x.texte, question: x.question, photo_cles: x.photo_cle ? [x.photo_cle] : [] })))], etats_batteries: EB, charges_batteries: CH, mesures_batteries: MS, modifications: await avecPhoto(MO.map(x => Object.assign({}, x, { photo_cles: (x.champs || {}).photo_cles || [] }))) });
+  const nom = `emirfly_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+  return { contenu, nom, id, now };
+}
+async function marquerEnvoye(X, id, now) {
+  const { V, E, ND, NB, NS, PD, RC, EB, CH, MO, MS, TF, ZN, PE, DC } = X;
+  LS.set('vols', D.vols().map(v => V.find(x => x.uid === v.uid) ? Object.assign(v, { envoye: true, envoi: id }) : v));
+  LS.set('entretiens', D.entr().map(e => E.find(x => x.uid === e.uid) ? Object.assign(e, { envoye: true, envoi: id }) : e));
+  const N2 = D.nouv(); N2.drones.forEach(x => { if (ND.find(y => y.id === x.id)) x.envoye = true; }); N2.batteries.forEach(x => { if (NB.find(y => y.id === x.id)) x.envoye = true; });
+  N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; }); N2.etats.forEach(x => { if (EB.find(y => y.uid === x.uid)) x.envoye = true; }); N2.charges.forEach(x => { if (CH.find(y => y.uid === x.uid)) x.envoye = true; }); N2.modifs.forEach(x => { if (MO.find(y => y.uid === x.uid)) x.envoye = true; }); N2.mesures.forEach(x => { if (MS.find(y => y.uid === x.uid)) x.envoye = true; }); DEMS.set(DEMS.get().map(x => DC.find(y => y.uid === x.uid) ? Object.assign(x, { envoye: true }) : x));
+  N2.charges = N2.charges.filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 30 * 864e5);
+  for (const x of N2.photos_drones) if (PD.find(y => y.id === x.id)) { x.envoye = true; await media.del(x.cle); }
+  N2.photos_drones = N2.photos_drones.filter(x => !x.envoye);
+  (N2.terrain || []).forEach(x => { if (TF.find(y => y.uid === x.uid)) x.envoye = true; });
+  (N2.zones || []).forEach(x => { if (ZN.find(y => y.uid === x.uid)) x.envoye = true; });
+  (N2.perdus || []).forEach(x => { if (PE.find(y => y.uid === x.uid)) x.envoye = true; });
+  N2.zones = (N2.zones || []).filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 60 * 864e5);
+  N2.terrain = (N2.terrain || []).filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 30 * 864e5); LS.set('nouveaux', N2);
+  for (const e of E) for (const m of e.medias) await media.del(m.cle);   // les photos sont maintenant au Hangar : on libère le téléphone
+  LS.set('dernier_envoi', `${dateFr(now)} ${heureFr(now)}`);
+  const lim = Date.now() - 30 * 864e5;   // on garde 30 jours d'historique dans le téléphone
+  LS.set('vols', D.vols().filter(v => !v.envoye || new Date(v.cree).getTime() > lim)); LS.set('entretiens', D.entr().filter(e => !e.envoye || new Date(e.cree).getTime() > lim));
+}
+async function pEnvoi() {
+  const X = selEnvoi(), { V, E, N, ND, NB, NS, PD, RC, EB, CH, MO, MS, TF, ZN, PE, DC } = X;
   const tailleMo = E.reduce((t, e) => t + e.medias.reduce((a, m) => a + (m.taille || 0), 0), 0) / 1e6 * 1.37;
   $('#main').innerHTML = `<div class="cd"><b>${V.length} vol(s) · ${E.length} crash / entretien${ND.length ? ` · ${ND.length} nouveau(x) drone(s)` : ''}${NB.length ? ` · ${NB.length} nouvelle(s) batterie(s)` : ''}${NS.length ? ` · ${NS.length} spot(s)` : ''}${PD.length ? ` · ${PD.length} photo(s) de drone` : ''}${RC.length ? ` · ${RC.length} réglage(s) caméra` : ''}${EB.length ? ` · ${EB.length} batterie(s) déclassée(s)` : ''}${CH.length ? ` · ${CH.length} statut(s) de charge` : ''}${MO.length ? ` · ${MO.length} modification(s)` : ''}${MS.length ? ` · ${MS.length} mesure(s) au chargeur` : ''}${ZN.length ? ` · ${ZN.length} zone(s) vérifiée(s)` : ''}${PE.length ? ` · ${PE.length} position(s) de drone` : ''}${DC.length ? ` · ${DC.length} réponse(s) de Claude (caméra)` : ''}</b><div class="m">Fichier d’environ ${Math.max(0.1, tailleMo).toFixed(1).replace('.', ',')} Mo${tailleMo > 80 ? ' : vidéos lourdes, préfère le Wi-Fi' : ''}</div></div>
-    <div class="cd"><b>Comment faire</b><ol style="margin:6px 0 0 18px;padding:0"><li>Touche « Créer le fichier ».</li><li>Choisis <b>« Enregistrer dans Fichiers »</b>.</li><li>Va dans <b>OneDrive → EmirFly Hangar → Téléphone</b>, puis « Enregistrer ».</li></ol>
+    ${synchroBandeau(true)}<div class="cd"><b>Comment faire</b><ol style="margin:6px 0 0 18px;padding:0"><li>Touche « Créer le fichier ».</li><li>Choisis <b>« Enregistrer dans Fichiers »</b>.</li><li>Va dans <b>OneDrive → EmirFly Hangar → Téléphone</b>, puis « Enregistrer ».</li></ol>
       <div class="m" style="margin-top:6px">Le Hangar du PC l’importera tout seul au démarrage (vols, crashs, photos).</div></div>
     <button class="bt" id="go">Créer le fichier</button><div id="apres"></div>`;
   $('#go').onclick = async () => {
     $('#go').textContent = 'Préparation…'; $('#go').disabled = true;
-    const ent = [];
-    for (const e of E) { const M = []; for (const m of e.medias) { const b = await media.get(m.cle); if (b) M.push({ nom: m.nom, type: m.type, data: await enBase64(b) }); }
-      ent.push(Object.assign({}, e, { medias: M })); }
-    const now = new Date(), id = 'env_' + now.toISOString().replace(/[-:T]/g, '').slice(0, 14) + '_' + uid().slice(-4);
-    const avecPhoto = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x), P = [];
-      for (const k of (x.photo_cles || (x.photo_cle ? [x.photo_cle] : []))) { const bl = await media.get(k); if (bl) P.push({ nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) }); }
-      y.photo = P[0] || null; y.photos = P; out.push(y); } return out; };
-    const avecCle = async L => { const out = []; for (const x of L) { const y = Object.assign({}, x); delete y.mini; const bl = x.cle ? await media.get(x.cle) : null; y.photo = bl ? { nom: 'photo.jpg', type: 'image/jpeg', data: await enBase64(bl) } : null; out.push(y); } return out; };
-    const contenu = JSON.stringify({ format: 'emirfly-telephone', version: 2, envoi_id: id, cree: now.toISOString(), nouveaux_drones: await avecPhoto(ND), nouvelles_batteries: await avecPhoto(NB), vols: V, entretiens: ent,
-      nouveaux_spots: await avecPhoto(NS), photos_drones: await avecCle(PD), positions_drone: PE.map(x => ({ uid: x.uid, drone_id: x.drone_id, drone_nom: x.drone_nom, lat: x.lat, lon: x.lon, texte: x.texte, date_iso: x.date_iso })), zones_spots: ZN.map(x => ({ uid: x.uid, spot_id: x.spot_id, spot_uid: x.spot_uid, nom: x.nom, statut: x.statut, note: x.note, date_iso: x.date_iso })), terrain_faits: TF.map(x => ({ drone_id: x.drone_id, id: x.item, titre: x.titre, date_iso: x.date_iso })), reglages_camera: [...await avecPhoto(RC), ...await avecPhoto(DC.map(x => ({ uid: x.uid, multi: true, drones: x.drones, spot: x.spot, lat: x.lat, lon: x.lon, date: x.date, heure: x.heure, style: Object.values(x.styles || {}).join(' + '), lumiere: `${x.heure} · ${[...(x.buts || []), x.but_texte].filter(Boolean).join(', ')}`, texte: x.texte, question: x.question, photo_cles: x.photo_cle ? [x.photo_cle] : [] })))], etats_batteries: EB, charges_batteries: CH, mesures_batteries: MS, modifications: await avecPhoto(MO.map(x => Object.assign({}, x, { photo_cles: (x.champs || {}).photo_cles || [] }))) });
-    const nom = `emirfly_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}.json`;
+    const { contenu, nom, id, now } = await construireEnvoi(X);
     const fichier = new File([contenu], nom, { type: 'application/json' });
     let partage = false;
     try { if (navigator.canShare && navigator.canShare({ files: [fichier] })) { await navigator.share({ files: [fichier], title: 'EmirFly Hangar' }); partage = true; } } catch (err) { if (err.name === 'AbortError') { $('#go').textContent = 'Créer le fichier'; $('#go').disabled = false; return; } }
     if (!partage) { const a = document.createElement('a'); a.href = URL.createObjectURL(fichier); a.download = nom; a.click(); }
     $('#go').style.display = 'none';
     $('#apres').innerHTML = `<div class="cd"><b>Le fichier « ${esc(nom)} » est-il bien enregistré dans OneDrive ?</b></div><button class="bt ok" id="oui">Oui, c’est envoyé ✓</button><button class="bt s" id="non">Non, recommencer</button>`;
-    $('#oui').onclick = async () => {
-      LS.set('vols', D.vols().map(v => V.find(x => x.uid === v.uid) ? Object.assign(v, { envoye: true, envoi: id }) : v));
-      LS.set('entretiens', D.entr().map(e => E.find(x => x.uid === e.uid) ? Object.assign(e, { envoye: true, envoi: id }) : e));
-      const N2 = D.nouv(); N2.drones.forEach(x => { if (ND.find(y => y.id === x.id)) x.envoye = true; }); N2.batteries.forEach(x => { if (NB.find(y => y.id === x.id)) x.envoye = true; });
-      N2.spots.forEach(x => { if (NS.find(y => y.uid === x.uid)) x.envoye = true; }); N2.reglages.forEach(x => { if (RC.find(y => y.uid === x.uid)) x.envoye = true; }); N2.etats.forEach(x => { if (EB.find(y => y.uid === x.uid)) x.envoye = true; }); N2.charges.forEach(x => { if (CH.find(y => y.uid === x.uid)) x.envoye = true; }); N2.modifs.forEach(x => { if (MO.find(y => y.uid === x.uid)) x.envoye = true; }); N2.mesures.forEach(x => { if (MS.find(y => y.uid === x.uid)) x.envoye = true; }); DEMS.set(DEMS.get().map(x => DC.find(y => y.uid === x.uid) ? Object.assign(x, { envoye: true }) : x));
-      N2.charges = N2.charges.filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 30 * 864e5);
-      for (const x of N2.photos_drones) if (PD.find(y => y.id === x.id)) { x.envoye = true; await media.del(x.cle); }
-      N2.photos_drones = N2.photos_drones.filter(x => !x.envoye);
-      (N2.terrain || []).forEach(x => { if (TF.find(y => y.uid === x.uid)) x.envoye = true; });
-      (N2.zones || []).forEach(x => { if (ZN.find(y => y.uid === x.uid)) x.envoye = true; });
-      (N2.perdus || []).forEach(x => { if (PE.find(y => y.uid === x.uid)) x.envoye = true; });
-      N2.zones = (N2.zones || []).filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 60 * 864e5);
-      N2.terrain = (N2.terrain || []).filter(x => !x.envoye || Date.now() - new Date(x.date_iso) < 30 * 864e5); LS.set('nouveaux', N2);
-      for (const e of E) for (const m of e.medias) await media.del(m.cle);   // les photos sont maintenant au Hangar : on libère le téléphone
-      LS.set('dernier_envoi', `${dateFr(now)} ${heureFr(now)}`);
-      const lim = Date.now() - 30 * 864e5;   // on garde 30 jours d'historique dans le téléphone
-      LS.set('vols', D.vols().filter(v => !v.envoye || new Date(v.cree).getTime() > lim)); LS.set('entretiens', D.entr().filter(e => !e.envoye || new Date(e.cree).getTime() > lim));
-      toast('Envoyé au Hangar ✓'); go('accueil'); };
+    $('#oui').onclick = async () => { await marquerEnvoye(X, id, now); toast('Envoyé au Hangar ✓'); go('accueil'); };
     $('#non').onclick = () => pEnvoi();
   };
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
 rendu();
+setTimeout(synchroAuto, 800);   // version 58
