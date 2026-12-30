@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 58;
+const VERSION_APP = 60;
 const ETAT = "Vol d'État", etoile = v => v.type === ETAT ? '<span style="color:#E0A100" aria-label="Vol d’État">★</span> ' : '';   // version 51
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [], perdus: [] });
@@ -54,10 +54,10 @@ const camerasTout = () => ((D.listes() || {}).cameras) || [{ id: 'c1', nom: 'DJI
 const drone = id => ((D.listes() || {}).drones || []).find(d => d.id === id) || {};
 let S = { page: 'accueil' };
 const RACINES = { accueil: 1, mesdrones: 1, mesbats: 1, mesvols: 1, zones: 1, plus: 1 };
-const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', editvol: 'mesvols', carnetpdf: 'mesvols', spots: 'zones', nspot: 'zones', fichespot: 'zones', perdu: 'zones', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus', synchro: 'plus' };
+const ONGLET_DE = { fiche: 'mesdrones', editdrone: 'mesdrones', fichebat: 'mesbats', declasser: 'mesbats', editbat: 'mesbats', dupbat: 'mesbats', seance: 'mesvols', editvol: 'mesvols', carnetpdf: 'mesvols', spots: 'zones', nspot: 'zones', fichespot: 'zones', perdu: 'zones', vol: 'accueil', camera: 'plus', demcams: 'plus', demcam: 'plus', synchro: 'plus', licences: 'plus', licence: 'plus', editlic: 'plus' };
 function go(p, extra) { if (p !== 'fichebat') S.mesOk = null; if (p === 'zones' && S.page !== 'zones') S.zonesVisite = (S.zonesVisite || 0) + 1; Object.assign(S, extra || {}, { page: p }); if (RACINES[p]) S.onglet = p; rendu(); window.scrollTo(0, 0); }
 document.querySelectorAll('#tabs [data-tab]').forEach(a => a.onclick = e => { e.preventDefault(); go(a.dataset.tab); });
-$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'editvol' ? 'seance' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' || S.page === 'perdu' ? 'zones' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'zones' : S.page === 'demcam' ? 'demcams' : S.page === 'demcams' ? 'plus' : (S.onglet || 'accueil')); };
+$('#retour').onclick = e => { e.preventDefault(); go(S.page === 'ndrone' || S.page === 'nbat' ? (S.retourVers || 'vol') : S.page === 'seance' ? 'mesvols' : S.page === 'editvol' ? 'seance' : S.page === 'fiche' ? 'mesdrones' : S.page === 'nspot' || S.page === 'fichespot' || S.page === 'perdu' ? 'zones' : S.page === 'camera' ? (S.retourCam || 'accueil') : S.page === 'fichebat' ? 'mesbats' : S.page === 'declasser' || S.page === 'editbat' || S.page === 'dupbat' ? 'fichebat' : S.page === 'editdrone' ? 'fiche' : S.page === 'spots' ? 'zones' : S.page === 'demcam' ? 'demcams' : S.page === 'demcams' || S.page === 'licences' ? 'plus' : S.page === 'licence' ? 'licences' : S.page === 'editlic' ? (S.lic ? 'licence' : 'licences') : (S.onglet || 'accueil')); };
 
 // version 26 : une image avec data-g="clé" est remplacée par sa grande photo (mémoire médias) dès qu'elle est affichée
 const URLS_G = {};
@@ -68,9 +68,9 @@ function rendu() {
   $('#retour').style.display = RACINES[S.page] ? 'none' : '';
   const ong = RACINES[S.page] ? S.page : (ONGLET_DE[S.page] || S.onglet || 'accueil');
   document.querySelectorAll('#tabs [data-tab]').forEach(a => a.classList.toggle('on', a.dataset.tab === ong));
-  $('#titre').textContent = { accueil: 'Aujourd’hui', plus: 'Plus', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', synchro: 'Synchronisation', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Carnet', carnetpdf: 'Carnet de vol en PDF', zones: 'Zones et autorisations', perdu: 'Retrouver mon drone', seance: S.seance ? jourLong(S.seance) : 'Séance', mesdrones: 'Drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone', dupbat: 'Dupliquer la batterie', editvol: 'Modifier le vol', demcams: 'Mes demandes caméra', demcam: 'Demande caméra' }[S.page] || 'EmirFly Hangar';
+  $('#titre').textContent = { accueil: 'Aujourd’hui', plus: 'Plus', vol: 'Nouveau vol', crash: 'Crash / dégâts', envoi: 'Envoyer au Hangar', synchro: 'Synchronisation', listes: 'Mes listes', ndrone: 'Nouveau drone', nbat: 'Nouvelle batterie', mesvols: 'Carnet', carnetpdf: 'Carnet de vol en PDF', zones: 'Zones et autorisations', perdu: 'Retrouver mon drone', seance: S.seance ? jourLong(S.seance) : 'Séance', mesdrones: 'Drones', fiche: (drone(S.ficheId).nom || 'Drone'), spots: 'Mes spots', nspot: 'Nouveau spot', fichespot: (S.spotNom || 'Spot'), camera: 'Réglages caméra', mesbats: 'Batteries', fichebat: 'Batterie', declasser: 'Elle n’est plus bonne', editbat: 'Modifier la batterie', editdrone: 'Modifier le drone', dupbat: 'Dupliquer la batterie', editvol: 'Modifier le vol', demcams: 'Mes demandes caméra', demcam: 'Demande caméra', licences: 'Mes licences', licence: ((licDe(S.lic) || {}).nom || 'Licence'), editlic: S.lic ? 'Modifier la licence' : 'Nouvelle licence' }[S.page] || 'EmirFly Hangar';
   ({ accueil: pAccueil, plus: pPlus, vol: pVol, crash: pCrash, envoi: pEnvoi, synchro: pSynchro, listes: pListes, ndrone: pNouveauDrone, nbat: pNouvelleBatterie, mesvols: pMesVols, seance: pSeance, carnetpdf: pCarnetPDF,
-     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pZones, zones: pZones, perdu: pPerdu, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser, editbat: pEditBat, editdrone: pEditDrone, dupbat: pDupBat, editvol: pEditVol, demcams: pDemCams, demcam: pDemCam })[S.page]();
+     mesdrones: pMesDrones, fiche: pFicheDrone, spots: pZones, zones: pZones, perdu: pPerdu, nspot: pNouveauSpot, fichespot: pFicheSpot, camera: pCamera, mesbats: pMesBats, fichebat: pFicheBat, declasser: pDeclasser, editbat: pEditBat, editdrone: pEditDrone, dupbat: pDupBat, editvol: pEditVol, demcams: pDemCams, demcam: pDemCam, licences: pLicences, licence: pLicence, editlic: pEditLic })[S.page]();
 }
 
 // ---------- météo (lue par le Hangar sur le site de l'IRM et des aéroports : le téléphone ne peut pas les lire lui-même)
@@ -290,10 +290,70 @@ function pAccueil() {
   if ($('#sybd')) $('#sybd').onclick = () => go('synchro');
 }
 
+// ---------- version 60 : mes licences (numéro + photo). Gardées dans le téléphone et, par le Wi-Fi de la maison, dans le Hangar. Jamais sur OneDrive ni sur GitHub.
+const LIC = { tout: () => LS.get('licences', []), voir: () => LIC.tout().filter(x => !x.supprime), set: L => LS.set('licences', L) };
+const licDe = id => LIC.voir().find(x => x.id === id);
+const isoFr = d => /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d.split('-').reverse().join('/') : '';
+function licEtat(x) {
+  if (!isoFr(x.expire)) return '<span class="pill p-w">Date de fin pas notée</span>';
+  const n = new Date(), j = Math.round((Date.parse(x.expire + 'T00:00:00Z') - Date.UTC(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+  return j < 0 ? `<span class="pill p-b">Expirée depuis le ${isoFr(x.expire)}</span>` : j <= 90 ? `<span class="pill p-w">Expire dans ${j} jour${j > 1 ? 's' : ''} (${isoFr(x.expire)})</span>` : `<span class="pill p-ok">Valable jusqu’au ${isoFr(x.expire)}</span>`;
+}
+const licOubli = id => { const k = 'lic_' + id; if (URLS_G[k]) { URL.revokeObjectURL(URLS_G[k]); delete URLS_G[k]; } };
+const dataUrl = b => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => ko(r.error); r.readAsDataURL(b); });
+async function licSynchro(base) {   // les changements du téléphone partent, ceux du Hangar arrivent
+  const L = LIC.tout(), env = [], connues = {};
+  for (const x of L) { if (!x.envoye) { const y = Object.assign({}, x), b = x.a_photo && !x.supprime ? await media.get('lic_' + x.id) : null; if (b) y.photo = await dataUrl(b); env.push(y); } if (!x.a_photo || await media.get('lic_' + x.id)) connues[x.id] = x.maj; }
+  const r = await syFetch(`${base}/licences?c=${SY.get().code}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ licences: env, connues }) }, 60000);
+  if (!r.ok) return; const j = await r.json(); if (!j.ok) return;
+  for (const s of j.licences) if (s.photo) { await media.put('lic_' + s.id, await (await fetch(s.photo)).blob()); licOubli(s.id); }
+  const now = LIC.tout(), R = j.licences.map(s => { const loc = now.find(y => y.id === s.id), y = Object.assign({}, s, { envoye: true }); delete y.photo; return loc && (loc.maj || '') > (s.maj || '') ? loc : y; });   // changé pendant l'envoi : le téléphone gagne
+  LIC.set([...R, ...now.filter(y => !j.licences.some(s => s.id === y.id))]);
+}
+function pLicences() {
+  const L = LIC.voir().sort((a, b) => a.nom.localeCompare(b.nom));
+  $('#main').innerHTML = (L.length ? L.map(x => `<div class="cd" data-lic="${esc(x.id)}" style="cursor:pointer"><div class="row" style="gap:12px">${x.a_photo ? `<img data-g="lic_${esc(x.id)}" alt="" style="width:84px;height:60px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none">` : '<span style="width:84px;height:60px;border-radius:8px;background:#EEF0F3;display:flex;align-items:center;justify-content:center;font-size:24px;flex:none">🪪</span>'}
+      <div style="min-width:0"><b style="font-size:17px">${esc(x.nom)}</b><div class="m" style="overflow-wrap:anywhere">${esc(x.numero || 'numéro pas noté')}</div>${licEtat(x)}</div></div></div>`).join('') : '<div class="cd"><b>Pas encore de licence</b><div class="m">Synchronise avec le PC, ou ajoute-la ici avec une photo.</div></div>')
+    + `<button class="bt" id="licn">+ Ajouter une licence</button><div class="m" style="text-align:center;margin-top:12px">🔒 Photos gardées sur ton téléphone et ton PC, même sans réseau.</div>`;
+  document.querySelectorAll('[data-lic]').forEach(c => c.onclick = () => go('licence', { lic: c.dataset.lic }));
+  $('#licn').onclick = () => go('editlic', { lic: null, licPhoto: null });
+}
+function pLicence() {
+  const x = licDe(S.lic); if (!x) return go('licences');
+  const lg = (k, v) => v ? `<div class="vol" style="padding:7px 0;border-top:1px solid #EEF0F3"><span class="m">${k}</span><b style="text-align:right;overflow-wrap:anywhere;min-width:0">${esc(v)}</b></div>` : '';
+  $('#main').innerHTML = `${x.a_photo ? `<div class="cd" style="text-align:center"><img id="licph" data-g="lic_${esc(x.id)}" alt="Photo de la licence" style="width:100%;border-radius:8px;cursor:pointer"><div class="m" style="margin-top:6px">Touche la photo pour l’afficher en plein écran</div></div>` : '<div class="cd m">Pas encore de photo : touche « Modifier » pour l’ajouter.</div>'}
+    <div class="cd"><div style="margin-bottom:8px">${licEtat(x)}</div>${lg('Numéro', x.numero)}${lg('Délivrée par', x.organisme)}${lg('Obtenue le', isoFr(x.obtenue))}${lg('Expire le', isoFr(x.expire))}${lg('Note', x.note)}</div>
+    ${x.a_photo ? '<button class="bt s" id="licsh">Partager la photo</button>' : ''}<button class="bt s" id="liced">✎ Modifier</button>`;
+  if ($('#licph')) $('#licph').onclick = () => licPlein($('#licph').src);
+  if ($('#licsh')) $('#licsh').onclick = async () => { const b = await media.get('lic_' + x.id); if (!b) return toast('Photo introuvable'); const f = new File([b], x.nom.replace(/[^\w-]+/g, '_') + '.jpg', { type: 'image/jpeg' });
+    try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: x.nom }); else toast('Partage pas possible ici'); } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible'); } };
+  $('#liced').onclick = () => go('editlic', { licPhoto: null });
+}
+function licPlein(src) {   // plein écran : toucher = zoom, ✕ = fermer
+  const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;overflow:auto;-webkit-overflow-scrolling:touch;display:flex';
+  d.innerHTML = '<img alt="Licence en plein écran" style="margin:auto;max-width:100%;max-height:100%"><button aria-label="Fermer" style="position:fixed;right:14px;top:calc(env(safe-area-inset-top) + 12px);width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:#1D2330;font-size:20px">✕</button>';
+  const im = d.querySelector('img'); im.src = src; let z = false; im.onclick = () => { z = !z; im.style.cssText = z ? 'margin:auto;width:250%;max-width:none' : 'margin:auto;max-width:100%;max-height:100%'; };
+  d.querySelector('button').onclick = () => d.remove(); document.body.appendChild(d);
+}
+function pEditLic() {
+  const x = S.lic ? licDe(S.lic) : {}; if (!x) return go('licences');
+  $('#main').innerHTML = `<div class="cd"><div class="lbl" style="margin-top:0">Nom</div><input id="ln" value="${esc(x.nom || '')}" placeholder="EU-STS-01"><div class="lbl">Numéro</div><input id="lu" value="${esc(x.numero || '')}" autocapitalize="off" autocorrect="off" spellcheck="false">
+    <div class="lbl">Délivrée par</div><input id="lo" value="${esc(x.organisme || '')}"><div class="lbl">Obtenue le</div><input type="date" id="ld" value="${esc(x.obtenue || '')}"><div class="lbl">Expire le</div><input type="date" id="le" value="${esc(x.expire || '')}"><div class="lbl">Note</div><textarea id="lt">${esc(x.note || '')}</textarea></div>
+    <div class="cd"><b>Photo</b><div class="ph" id="lapv">${x.a_photo ? `<img data-g="lic_${esc(x.id)}" alt="">` : ''}</div><input type="file" id="lf" accept="image/*" style="margin-top:8px"></div>
+    <button class="bt" id="lok">Enregistrer</button>${S.lic ? '<button class="bt s" id="lsup" style="color:#C92A2A">Retirer cette licence</button>' : ''}`;
+  $('#lf').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { const r = await photoReduite(f); S.licPhoto = await (await fetch(r.grande)).blob(); $('#lapv').innerHTML = `<img src="${r.mini}" alt="">`; } catch (er) { toast('Cette image ne peut pas être lue'); } };
+  $('#lok').onclick = async () => {
+    const nom = $('#ln').value.trim(); if (!nom) return toast('Écris le nom de la licence');
+    const id = S.lic || 'l' + uid(); if (S.licPhoto) { await media.put('lic_' + id, S.licPhoto); licOubli(id); }
+    const n = { id, nom, numero: $('#lu').value.trim(), organisme: $('#lo').value.trim(), obtenue: $('#ld').value, expire: $('#le').value, note: $('#lt').value.trim(), a_photo: !!(S.licPhoto || x.a_photo), maj: new Date().toISOString(), envoye: false };
+    LIC.set([...LIC.tout().filter(y => y.id !== id), n]); S.licPhoto = null; toast('Licence enregistrée ✓'); go('licence', { lic: id }); };
+  if ($('#lsup')) $('#lsup').onclick = async () => { if (!confirm('Retirer cette licence du téléphone ?')) return; LIC.set(LIC.tout().map(y => y.id === x.id ? Object.assign({}, y, { supprime: true, maj: new Date().toISOString(), envoye: false }) : y)); await media.del('lic_' + x.id); licOubli(x.id); go('licences', { lic: null }); };
+}
+
 // ---------- plus
 function pPlus() {
   const IT = [['🗺', 'Zones et mes spots', 'autorisé ou pas, ajouter un spot ici', 'zones'], ['📷', 'Réglages caméra', 'avis de Claude d’après la photo du spot', 'camera'], ['🕘', 'Mes demandes caméra', 'toutes tes demandes à Claude, avec la photo', 'demcams'], ['🔧', 'J’ai crashé', 'photos des dégâts, réparations', 'crash'],
-    ['🏠', 'Synchronisation', 'automatique par le Wi-Fi de la maison', 'synchro'], ['⇪', 'Envoyer au Hangar', 'fichier à mettre dans OneDrive', 'envoi'], ['↻', 'Mettre à jour mes listes', 'drones, batteries, séances, météo', 'listes'], ['🚁', 'Ajouter un drone', 'à moi, à un ami, à un client', 'ndrone'], ['🔋', 'Ajouter une batterie', 'à moi ou à un ami', 'nbat']];
+    ['🪪', 'Mes licences', 'STS-01, STS-02… numéro et photo', 'licences'], ['🏠', 'Synchronisation', 'automatique par le Wi-Fi de la maison', 'synchro'], ['⇪', 'Envoyer au Hangar', 'fichier à mettre dans OneDrive', 'envoi'], ['↻', 'Mettre à jour mes listes', 'drones, batteries, séances, météo', 'listes'], ['🚁', 'Ajouter un drone', 'à moi, à un ami, à un client', 'ndrone'], ['🔋', 'Ajouter une batterie', 'à moi ou à un ami', 'nbat']];
   $('#main').innerHTML = IT.map(([i, t, s, p]) => `<div class="cd vol" data-pl="${p}" style="cursor:pointer"><div class="row" style="gap:12px"><span style="font-size:21px;width:28px;text-align:center">${i}</span><div><b>${t}</b><div class="m">${s}</div></div></div><span class="m">›</span></div>`).join('')
     + `<div class="m" style="text-align:center;margin-top:16px">EmirFly Hangar · app iPhone · version ${VERSION_APP}${(D.listesHangar() || {}).maj ? `<br>listes du Hangar : ${esc(D.listesHangar().maj)}` : ''}</div>`;
   document.querySelectorAll('[data-pl]').forEach(c => c.onclick = () => { const p = c.dataset.pl;
@@ -414,6 +474,10 @@ const SY_PORT = 8797;
 const SY = { get: () => LS.get('synchro', null), set: v => LS.set('synchro', v) };
 let syEnCours = null, syEtat = { etat: '', quand: 0, msg: '' };
 async function syFetch(url, opt, ms) { const c = new AbortController(), t = setTimeout(() => c.abort(), ms); try { return await fetch(url, Object.assign({ signal: c.signal, cache: 'no-store' }, opt || {})); } finally { clearTimeout(t); } }
+// v59 : le clavier à chiffres de l'iPhone donne une virgule, pas un point
+const syAdresse = t => String(t || '').trim().replace(/^https?:\/\//i, '').split(/[:/]/)[0].replace(/[,;\s]+/g, '.');
+function syAdresseOk(a) { if (/^[\d.]+$/.test(a)) { const p = a.split('.'); return p.length === 4 && p.every(x => /^\d{1,3}$/.test(x) && +x <= 255); } return /^[a-z0-9-]+(\.[a-z0-9-]+)*$/i.test(a); }
+const SY_ADR_KO = 'Adresse du PC incomplète : il faut 4 nombres séparés par des points, comme dans le Hangar (ex. 192.168.1.20)';
 async function syTrouver(C) {   // essaie l'adresse notée, puis le nom du PC (.local) si l'adresse a changé
   const H = [C.ip, C.hote ? C.hote + '.local' : null].filter(Boolean);
   let dernier = null;
@@ -426,6 +490,7 @@ async function syTrouver(C) {   // essaie l'adresse notée, puis le nom du PC (.
 async function synchroWifi(manuel) {
   const C = SY.get(); if (!C || !C.ip || !C.code) return { etat: 'aucune' };
   if (syEnCours) return syEnCours;
+  if (!syAdresseOk(C.ip)) { syEtat = { etat: 'adresse', quand: Date.now(), msg: SY_ADR_KO }; majBandeau(); return syEtat; }
   syEnCours = (async () => {
     syEtat = { etat: 'encours', quand: Date.now(), msg: 'Recherche du PC…' }; majBandeau();
     const T = await syTrouver(SY.get());
@@ -443,10 +508,11 @@ async function synchroWifi(manuel) {
     syEtat = { etat: 'encours', quand: Date.now(), msg: 'Mise à jour des listes…' }; majBandeau();
     const r2 = await syFetch(`${T.base}/listes?c=${SY.get().code}`, null, 90000);
     if (r2.ok) { await chargerListes(await r2.json()); txt.push('listes à jour'); }
+    try { await licSynchro(T.base); } catch (e) {}   // version 60 : un Hangar plus ancien ne connaît pas encore les licences
     const C2 = SY.get(); C2.dernier = new Date().toISOString(); SY.set(C2);
     syEtat = { etat: 'ok', quand: Date.now(), msg: txt.join(', ') || 'à jour' };
     if (manuel) toast('Synchronisé avec le PC ✓');
-    if (['accueil', 'plus', 'synchro', 'mesdrones', 'mesbats', 'mesvols'].includes(S.page)) rendu(); else majBandeau();
+    if (['accueil', 'plus', 'synchro', 'mesdrones', 'mesbats', 'mesvols', 'licences', 'licence'].includes(S.page)) rendu(); else majBandeau();
     return syEtat;
   })().catch(e => { syEtat = { etat: 'injoignable', quand: Date.now(), msg: 'PC pas joignable', detail: String(e.message || e) }; majBandeau(); return syEtat; }).finally(() => { syEnCours = null; });
   return syEnCours;
@@ -457,6 +523,7 @@ function synchroBandeau(court) {   // ligne en haut d'Aujourd'hui (et rappel dan
   if (e === 'ok') return `<div class="cd" id="sybd" style="background:#E7F6EC;border-color:#B7E2C5;cursor:pointer"><b style="color:#1F7A44">🏠 Synchronisé avec le PC</b><div class="m" style="color:#2F5E40">Wi-Fi maison · à l’instant · ${esc(syEtat.msg)}</div></div>`;
   if (e === 'encours') return `<div class="cd" id="sybd" style="cursor:pointer"><b>🏠 ${esc(syEtat.msg)}</b></div>`;
   if (e === 'code') return `<div class="cd" id="sybd" style="background:#FCEBEB;border-color:#F3B9B9;cursor:pointer"><b style="color:#791F1F">Code de synchro refusé</b><div class="m">Retape le code affiché dans le Hangar (Plus → Synchronisation)</div></div>`;
+  if (e === 'adresse') return `<div class="cd" id="sybd" style="background:#FCEBEB;border-color:#F3B9B9;cursor:pointer"><b style="color:#791F1F">Adresse du PC à corriger</b><div class="m">Il manque les points. Touche ici pour la retaper.</div></div>`;
   if (e === 'injoignable') return `<div class="cd" id="sybd" style="background:#FFF4E5;border-color:#F5CFA0;cursor:pointer"><b style="color:#8A4B0B">☁️ PC pas joignable${att ? ` · ${att} en attente` : ''}</b><div class="m" style="color:#6B4A1E">${att ? 'Ça partira tout seul au retour au Wi-Fi de la maison, ou maintenant par OneDrive (Envoyer au Hangar).' : 'Hors de la maison : rien à faire.'}${d ? ` Dernière synchro ${esc(d)}.` : ''}</div></div>`;
   return d ? `<div class="m" id="sybd" style="text-align:center;margin:0 0 8px;cursor:pointer">🏠 Dernière synchro avec le PC : ${esc(d)}</div>` : '';
 }
@@ -470,7 +537,7 @@ function pSynchro() {
     ${C.ip ? `<button class="bt" id="syn" style="margin-top:10px">↻ Synchroniser maintenant</button>` : ''}</div>
     <div class="cd"><b>${C.ip ? 'Recoupler' : 'Coupler avec le PC'}</b>
     <ol style="margin:6px 0 8px 18px;padding:0" class="m"><li>Sur le PC : Hangar → Plus → <b>📱 Téléphone</b>.</li><li>Une seule fois : scanne le QR code avec l’appareil photo, installe le certificat (la page explique les 2 réglages).</li><li>Tape ici l’adresse et le code affichés dans le Hangar.</li></ol>
-    <div class="lbl">Adresse du PC</div><input id="syip" inputmode="decimal" placeholder="192.168.…" value="${esc(C.ip || '')}">
+    <div class="lbl">Adresse du PC</div><input id="syip" inputmode="decimal" autocomplete="off" placeholder="192.168.…" value="${esc(C.ip || '')}"><div class="m" style="margin-top:4px">Avec les points, comme dans le Hangar. Sur le clavier à chiffres, tape la virgule : elle devient un point.</div>
     <div class="lbl">Code</div><input id="sycode" inputmode="numeric" maxlength="6" placeholder="6 chiffres" value="${esc(C.code || '')}">
     <button class="bt" id="syok" style="margin-top:10px">Coupler et synchroniser</button>
     ${C.ip ? `<button class="bt s" id="syoff" style="margin-top:6px">Ne plus synchroniser par le Wi-Fi</button>` : ''}</div>
@@ -478,8 +545,10 @@ function pSynchro() {
     <div class="row" style="margin-top:8px"><button class="bt s" id="syenv">⇪ Envoyer au Hangar</button><button class="bt s" id="sylst">↻ Mettre à jour mes listes</button></div></div>
     <div class="cd"><b>Pas de doublons</b><div class="m">Un vol déjà envoyé (par OneDrive ou par le Wi-Fi) n’est jamais renvoyé, et le Hangar ne compte chaque vol qu’une fois.</div></div>`;
   if ($('#syn')) $('#syn').onclick = async () => { $('#syn').textContent = 'Synchronisation…'; $('#syn').disabled = true; await synchroWifi(true); pSynchro(); };
-  $('#syok').onclick = async () => { const ip = $('#syip').value.trim().replace(/^https?:\/\//, '').split(/[:/]/)[0], code = $('#sycode').value.replace(/\D/g, '');
+  $('#syip').oninput = e => { const v = e.target.value.replace(/[,;\s]/g, '.'); if (v !== e.target.value) e.target.value = v; };
+  $('#syok').onclick = async () => { const ip = syAdresse($('#syip').value), code = $('#sycode').value.replace(/\D/g, '');
     if (!ip || code.length !== 6) { toast('Adresse et code à 6 chiffres'); return; }
+    if (!syAdresseOk(ip)) { toast(SY_ADR_KO); return; }
     SY.set(Object.assign({}, SY.get() || {}, { ip, code })); $('#syok').textContent = 'Connexion…'; $('#syok').disabled = true;
     const r = await synchroWifi(true);
     if (r.etat === 'injoignable') toast('PC pas joignable : certificat installé et activé ? Hangar ouvert ? Même Wi-Fi ?');
