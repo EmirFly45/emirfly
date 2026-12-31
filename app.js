@@ -20,7 +20,7 @@ const media = { put: async (k, blob) => { const db = await IDB; return new Promi
   del: async k => { const db = await IDB; return new Promise(ok => { const t = db.transaction('medias', 'readwrite'); t.objectStore('medias').delete(k); t.oncomplete = ok; t.onerror = ok; }); } };
 
 // ---------- données
-const VERSION_APP = 60;
+const VERSION_APP = 61;
 const ETAT = "Vol d'État", etoile = v => v.type === ETAT ? '<span style="color:#E0A100" aria-label="Vol d’État">★</span> ' : '';   // version 51
 if (document.querySelector('#ver')) document.querySelector('#ver').textContent = 'version ' + VERSION_APP;   // version visible en haut à droite
 const NOUV0 = () => ({ drones: [], batteries: [], spots: [], photos_drones: [], reglages: [], etats: [], charges: [], modifs: [], mesures: [], terrain: [], zones: [], perdus: [] });
@@ -304,36 +304,83 @@ const dataUrl = b => new Promise((ok, ko) => { const r = new FileReader(); r.onl
 async function licSynchro(base) {   // les changements du téléphone partent, ceux du Hangar arrivent
   const L = LIC.tout(), env = [], connues = {};
   for (const x of L) { if (!x.envoye) { const y = Object.assign({}, x), b = x.a_photo && !x.supprime ? await media.get('lic_' + x.id) : null; if (b) y.photo = await dataUrl(b); env.push(y); } if (!x.a_photo || await media.get('lic_' + x.id)) connues[x.id] = x.maj; }
-  const r = await syFetch(`${base}/licences?c=${SY.get().code}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ licences: env, connues }) }, 60000);
+  const denv = []; for (const d of DOC.tout()) if (!d.envoye) { const y = Object.assign({}, d), b = d.supprime ? null : await media.get('doc_' + d.id); if (b) y.data = await dataUrl(b); if (b || d.supprime) denv.push(y); }
+  const r = await syFetch(`${base}/licences?c=${SY.get().code}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify({ licences: env, connues, documents: denv }) }, 180000);
   if (!r.ok) return; const j = await r.json(); if (!j.ok) return;
   for (const s of j.licences) if (s.photo) { await media.put('lic_' + s.id, await (await fetch(s.photo)).blob()); licOubli(s.id); }
   const now = LIC.tout(), R = j.licences.map(s => { const loc = now.find(y => y.id === s.id), y = Object.assign({}, s, { envoye: true }); delete y.photo; return loc && (loc.maj || '') > (s.maj || '') ? loc : y; });   // changé pendant l'envoi : le téléphone gagne
   LIC.set([...R, ...now.filter(y => !j.licences.some(s => s.id === y.id))]);
+  if (j.documents) await docSynchro(base, j.documents, j.docs_refuses || []);   // version 61 : un Hangar plus ancien n'en envoie pas
+}
+// version 61 : documents d'une licence (PDF ou image). Fichier original = « doc_<id> », pages en images = « docp_<id>_<n> » pour les lire sans réseau.
+const DOC = { tout: () => LS.get('licdocs', []), de: l => DOC.tout().filter(d => d.licence === l && !d.supprime), set: D => LS.set('licdocs', D) };
+const poidsTxt = n => n > 1e6 ? (n / 1048576).toFixed(1).replace('.', ',') + ' Mo' : Math.max(1, Math.round(n / 1024)) + ' Ko';
+async function docSynchro(base, recus, refus) {
+  const now = DOC.tout(), R = recus.map(s => { const l = now.find(y => y.id === s.id); return l && l.supprime && !s.supprime ? l : Object.assign({}, s, { envoye: true }); });
+  DOC.set([...R, ...now.filter(y => !recus.some(s => s.id === y.id)).map(y => refus.includes(y.id) ? Object.assign({}, y, { refuse: true, envoye: true }) : y)]);
+  const vivant = new Set(LIC.voir().map(x => x.id)), prendre = async (k, u) => { if (await media.get(k)) return; const r = await syFetch(`${base}/document?c=${SY.get().code}&${u}`, null, 60000); if (r.ok) await media.put(k, await r.blob()); };
+  for (const d of R) {
+    if (d.supprime || !vivant.has(d.licence)) { await media.del('doc_' + d.id); for (let n = 1; n <= (d.pages || 0); n++) await media.del(`docp_${d.id}_${n}`); continue; }
+    await prendre('doc_' + d.id, 'id=' + d.id); for (let n = 1; n <= (d.pages || 0); n++) await prendre(`docp_${d.id}_${n}`, `id=${d.id}&p=${n}`);
+  }
+}
+async function partager(files, titre) {   // feuille de partage iOS : Mail, WhatsApp, AirDrop, « Enregistrer dans Fichiers »
+  try {
+    if (navigator.canShare && navigator.canShare({ files })) return await navigator.share({ files, title: titre });
+    for (const f of files) { const a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); }
+  } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible'); }
+}
+const docFichier = async d => { const b = await media.get('doc_' + d.id); return b ? new File([b], d.fichier, { type: d.type }) : null; };
+async function docsPartager(D, titre) { const F = (await Promise.all(D.map(docFichier))).filter(Boolean); if (F.length < D.length) toast('Pas encore tout sur le téléphone : synchronise avec le PC'); if (F.length) await partager(F, titre); }
+async function docOuvrir(d) {
+  const B = []; for (let n = 1; n <= (d.pages || 0); n++) { const b = await media.get(`docp_${d.id}_${n}`); if (b) B.push(b); }
+  if (!B.length && /^image\//.test(d.type)) { const b = await media.get('doc_' + d.id); if (b) B.push(b); }
+  if (!B.length) return toast('Aperçu disponible après la synchro avec le PC');
+  const U = B.map(b => URL.createObjectURL(b)); licPlein(U, () => U.forEach(u => URL.revokeObjectURL(u)));
 }
 function pLicences() {
-  const L = LIC.voir().sort((a, b) => a.nom.localeCompare(b.nom));
+  const rg = x => !isoFr(x.expire) ? 1 : Date.parse(x.expire + 'T23:59:59') < Date.now() ? 2 : 0, L = LIC.voir().sort((a, b) => rg(a) - rg(b) || a.nom.localeCompare(b.nom));   // valables d'abord
   $('#main').innerHTML = (L.length ? L.map(x => `<div class="cd" data-lic="${esc(x.id)}" style="cursor:pointer"><div class="row" style="gap:12px">${x.a_photo ? `<img data-g="lic_${esc(x.id)}" alt="" style="width:84px;height:60px;object-fit:cover;border-radius:8px;border:1px solid var(--line);flex:none">` : '<span style="width:84px;height:60px;border-radius:8px;background:#EEF0F3;display:flex;align-items:center;justify-content:center;font-size:24px;flex:none">🪪</span>'}
-      <div style="min-width:0"><b style="font-size:17px">${esc(x.nom)}</b><div class="m" style="overflow-wrap:anywhere">${esc(x.numero || 'numéro pas noté')}</div>${licEtat(x)}</div></div></div>`).join('') : '<div class="cd"><b>Pas encore de licence</b><div class="m">Synchronise avec le PC, ou ajoute-la ici avec une photo.</div></div>')
-    + `<button class="bt" id="licn">+ Ajouter une licence</button><div class="m" style="text-align:center;margin-top:12px">🔒 Photos gardées sur ton téléphone et ton PC, même sans réseau.</div>`;
+      <div style="min-width:0"><b style="font-size:17px">${esc(x.nom)}</b><div class="m" style="overflow-wrap:anywhere">${esc(x.numero || 'numéro pas noté')}</div>${licEtat(x)}${DOC.de(x.id).length ? `<div class="m" style="margin-top:4px">📄 ${DOC.de(x.id).length} document${DOC.de(x.id).length > 1 ? 's' : ''}</div>` : ''}</div></div></div>`).join('') : '<div class="cd"><b>Pas encore de licence</b><div class="m">Synchronise avec le PC, ou ajoute-la ici avec une photo.</div></div>')
+    + `<button class="bt" id="licn">+ Ajouter une licence</button><div class="m" style="text-align:center;margin-top:12px">🔒 Photos et documents gardés sur ton téléphone et ton PC, même sans réseau.</div>`;
   document.querySelectorAll('[data-lic]').forEach(c => c.onclick = () => go('licence', { lic: c.dataset.lic }));
   $('#licn').onclick = () => go('editlic', { lic: null, licPhoto: null });
 }
 function pLicence() {
   const x = licDe(S.lic); if (!x) return go('licences');
+  const D = DOC.de(x.id), dDe = e => D.find(d => d.id === e);
   const lg = (k, v) => v ? `<div class="vol" style="padding:7px 0;border-top:1px solid #EEF0F3"><span class="m">${k}</span><b style="text-align:right;overflow-wrap:anywhere;min-width:0">${esc(v)}</b></div>` : '';
   $('#main').innerHTML = `${x.a_photo ? `<div class="cd" style="text-align:center"><img id="licph" data-g="lic_${esc(x.id)}" alt="Photo de la licence" style="width:100%;border-radius:8px;cursor:pointer"><div class="m" style="margin-top:6px">Touche la photo pour l’afficher en plein écran</div></div>` : '<div class="cd m">Pas encore de photo : touche « Modifier » pour l’ajouter.</div>'}
     <div class="cd"><div style="margin-bottom:8px">${licEtat(x)}</div>${lg('Numéro', x.numero)}${lg('Délivrée par', x.organisme)}${lg('Obtenue le', isoFr(x.obtenue))}${lg('Expire le', isoFr(x.expire))}${lg('Note', x.note)}</div>
+    <div class="cd"><b>Documents</b>${D.map(d => `<div style="border-top:1px solid #EEF0F3;padding:10px 0"><div style="font-weight:600;overflow-wrap:anywhere">📄 ${esc(d.nom)}</div><div class="m">${d.pages ? d.pages + ' page' + (d.pages > 1 ? 's' : '') + ' · ' : ''}${poidsTxt(d.taille)}${d.refuse ? ' · fichier illisible sur le PC' : d.envoye ? '' : ' · pas encore sur le PC'}</div>
+      <div class="row" style="gap:8px;margin-top:8px"><button class="bt s" style="margin:0;flex:1" data-dov="${esc(d.id)}">Ouvrir</button><button class="bt s" style="margin:0;flex:1.4" data-dsh="${esc(d.id)}">Partager</button><button class="bt s" style="margin:0;flex:none;width:48px;padding-left:0;padding-right:0" aria-label="Retirer ${esc(d.nom)}" data-dsu="${esc(d.id)}">🗑</button></div></div>`).join('') || '<div class="m">Pas encore de document.</div>'}
+      ${D.length > 1 ? `<button class="bt s" id="dtout">Partager les ${D.length} documents</button>` : ''}
+      <label class="bt s" style="display:block;text-align:center;cursor:pointer">+ Ajouter un document<input type="file" id="dadd" accept="application/pdf,image/*" multiple style="display:none"></label>
+      ${D.length ? '<div class="m" style="margin-top:8px">Pour télécharger : Partager → « Enregistrer dans Fichiers ».</div>' : ''}</div>
     ${x.a_photo ? '<button class="bt s" id="licsh">Partager la photo</button>' : ''}<button class="bt s" id="liced">✎ Modifier</button>`;
   if ($('#licph')) $('#licph').onclick = () => licPlein($('#licph').src);
-  if ($('#licsh')) $('#licsh').onclick = async () => { const b = await media.get('lic_' + x.id); if (!b) return toast('Photo introuvable'); const f = new File([b], x.nom.replace(/[^\w-]+/g, '_') + '.jpg', { type: 'image/jpeg' });
-    try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: x.nom }); else toast('Partage pas possible ici'); } catch (e) { if (e.name !== 'AbortError') toast('Partage impossible'); } };
+  if ($('#licsh')) $('#licsh').onclick = async () => { const b = await media.get('lic_' + x.id); if (!b) return toast('Photo introuvable'); await partager([new File([b], x.nom.replace(/[^\w-]+/g, '_') + '.jpg', { type: 'image/jpeg' })], x.nom); };
+  document.querySelectorAll('[data-dov]').forEach(b => b.onclick = () => docOuvrir(dDe(b.dataset.dov)));
+  document.querySelectorAll('[data-dsh]').forEach(b => b.onclick = () => docsPartager([dDe(b.dataset.dsh)], dDe(b.dataset.dsh).nom));
+  document.querySelectorAll('[data-dsu]').forEach(b => b.onclick = async () => { const d = dDe(b.dataset.dsu); if (!confirm(`Retirer « ${d.nom} » du téléphone et du PC ?`)) return; DOC.set(DOC.tout().map(y => y.id === d.id ? Object.assign({}, y, { supprime: true, maj: new Date().toISOString(), envoye: false }) : y)); await media.del('doc_' + d.id); rendu(); });
+  if ($('#dtout')) $('#dtout').onclick = () => docsPartager(D, x.nom);
+  $('#dadd').onchange = async e => {
+    for (const f of [...e.target.files]) {
+      let b = f, ext = (f.name.match(/\.(pdf|jpe?g|png)$/i) || [''])[0].toLowerCase();
+      if (!ext) { try { b = await (await fetch((await photoReduite(f)).grande)).blob(); ext = '.jpg'; } catch (er) { toast('Seulement un PDF ou une image'); continue; } }   // photo HEIC de l'iPhone -> JPG
+      const nom = f.name.replace(/\.[^.]+$/, '') || 'Document', id = 't' + uid(); await media.put('doc_' + id, b);
+      DOC.set([...DOC.tout(), { id, licence: x.id, nom, fichier: nom + ext, type: ext === '.pdf' ? 'application/pdf' : ext === '.png' ? 'image/png' : 'image/jpeg', taille: b.size, pages: 0, maj: new Date().toISOString(), envoye: false }]); toast('Document ajouté ✓');
+    } rendu(); };
   $('#liced').onclick = () => go('editlic', { licPhoto: null });
 }
-function licPlein(src) {   // plein écran : toucher = zoom, ✕ = fermer
-  const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;overflow:auto;-webkit-overflow-scrolling:touch;display:flex';
-  d.innerHTML = '<img alt="Licence en plein écran" style="margin:auto;max-width:100%;max-height:100%"><button aria-label="Fermer" style="position:fixed;right:14px;top:calc(env(safe-area-inset-top) + 12px);width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:#1D2330;font-size:20px">✕</button>';
-  const im = d.querySelector('img'); im.src = src; let z = false; im.onclick = () => { z = !z; im.style.cssText = z ? 'margin:auto;width:250%;max-width:none' : 'margin:auto;max-width:100%;max-height:100%'; };
-  d.querySelector('button').onclick = () => d.remove(); document.body.appendChild(d);
+function licPlein(src, fin) {   // une photo ou les pages d'un document
+  const S0 = [].concat(src);
+    // plein écran : toucher = zoom, ✕ = fermer
+  const d = document.createElement('div'); d.setAttribute('role', 'dialog'); d.style.cssText = 'position:fixed;inset:0;z-index:20;background:#000;overflow:auto;-webkit-overflow-scrolling:touch;' + (S0.length > 1 ? '' : 'display:flex');
+  const petit = S0.length > 1 ? 'display:block;width:100%;margin:0 0 8px' : 'margin:auto;max-width:100%;max-height:100%', grand = 'display:block;width:250%;max-width:none;margin:' + (S0.length > 1 ? '0 0 8px' : 'auto');
+  d.innerHTML = S0.map((u, i) => `<img src="${u}" alt="${S0.length > 1 ? 'Page ' + (i + 1) : 'Licence en plein écran'}" style="${petit}">`).join('') + '<button aria-label="Fermer" style="position:fixed;right:14px;top:calc(env(safe-area-inset-top) + 12px);width:44px;height:44px;border-radius:50%;border:0;background:#fff;color:#1D2330;font-size:20px">✕</button>';
+  const IM = [...d.querySelectorAll('img')]; let z = false; IM.forEach(im => im.onclick = () => { z = !z; IM.forEach(y => { y.style.cssText = z ? grand : petit; }); im.scrollIntoView({ block: 'start' }); });
+  d.querySelector('button').onclick = () => { d.remove(); if (fin) fin(); }; document.body.appendChild(d);
 }
 function pEditLic() {
   const x = S.lic ? licDe(S.lic) : {}; if (!x) return go('licences');
